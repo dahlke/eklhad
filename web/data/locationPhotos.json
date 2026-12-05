@@ -7137,22 +7137,22 @@
   },
   "Tahoe City": {
     "slug": "tahoe_city",
-    "url": "https://storage.googleapis.com/eklhad-web-public/photos/tahoe_city_2026_06_11.png",
-    "date": "June 11, 2026",
+    "url": "https://storage.googleapis.com/eklhad-web-public/photos/tahoe_city_2019_04_27.png",
+    "date": "April 27, 2019",
     "emoji": "🛶",
     "country": "United States of America",
     "alternates": [],
     "stamps": [
       {
-        "stamp": "https://storage.googleapis.com/eklhad-web-public/stamps/pins/tahoe_city_2026_06_11_209e18f8.png",
-        "badge": "https://storage.googleapis.com/eklhad-web-public/stamps/badges/tahoe_city_2026_06_11_b5824399.jpg",
-        "poster": "https://storage.googleapis.com/eklhad-web-public/stamps/posters/tahoe_city_2026_06_11_5573a030.jpg",
-        "run": "stamp_posters_round2"
+        "stamp": "https://storage.googleapis.com/eklhad-web-public/stamps/pins/tahoe_city_2019_04_27_209e18f8.png",
+        "badge": "https://storage.googleapis.com/eklhad-web-public/stamps/badges/tahoe_city_2019_04_27_b5824399.jpg",
+        "poster": "https://storage.googleapis.com/eklhad-web-public/stamps/posters/tahoe_city_2019_04_27_91256d47.jpg",
+        "run": "tahoe_city_replacement"
       }
     ],
-    "stamp": "https://storage.googleapis.com/eklhad-web-public/stamps/pins/tahoe_city_2026_06_11_209e18f8.png",
-    "badge": "https://storage.googleapis.com/eklhad-web-public/stamps/badges/tahoe_city_2026_06_11_b5824399.jpg",
-    "poster": "https://storage.googleapis.com/eklhad-web-public/stamps/posters/tahoe_city_2026_06_11_5573a030.jpg"
+    "stamp": "https://storage.googleapis.com/eklhad-web-public/stamps/pins/tahoe_city_2019_04_27_209e18f8.png",
+    "badge": "https://storage.googleapis.com/eklhad-web-public/stamps/badges/tahoe_city_2019_04_27_b5824399.jpg",
+    "poster": "https://storage.googleapis.com/eklhad-web-public/stamps/posters/tahoe_city_2019_04_27_91256d47.jpg"
   },
   "Tahoe Vista": {
     "slug": "tahoe_vista",
