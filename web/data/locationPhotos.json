@@ -7041,31 +7041,20 @@
   },
   "Sunnyside-Tahoe City": {
     "slug": "sunnyside_tahoe_city",
-    "url": "https://storage.googleapis.com/eklhad-web-public/photos/sunnyside_tahoe_city_2026_06_11.png",
-    "date": "June 11, 2026",
+    "url": "https://storage.googleapis.com/eklhad-web-public/photos/sunnyside_tahoe_city_2019_12_21.png",
+    "date": "December 21, 2019",
     "emoji": "🛶",
-    "stamp": "https://storage.googleapis.com/eklhad-web-public/stamps/pins/sunnyside_tahoe_city_2026_06_11_0e449128.png",
-    "poster": "https://storage.googleapis.com/eklhad-web-public/stamps/posters/sunnyside_tahoe_city_2026_06_11_0569ecac.jpg",
     "stamps": [
       {
-        "stamp": "https://storage.googleapis.com/eklhad-web-public/stamps/pins/sunnyside_tahoe_city_2026_06_11_004c5cbe.png",
-        "poster": "https://storage.googleapis.com/eklhad-web-public/stamps/posters/sunnyside_tahoe_city_2026_06_11_004c5cbe.jpg",
-        "run": "stamp_posters"
-      },
-      {
-        "stamp": "https://storage.googleapis.com/eklhad-web-public/stamps/pins/sunnyside_tahoe_city_2026_06_11_0e449128.png",
-        "badge": "https://storage.googleapis.com/eklhad-web-public/stamps/badges/sunnyside_tahoe_city_2026_06_11_ab4f040b.jpg",
-        "poster": "https://storage.googleapis.com/eklhad-web-public/stamps/posters/sunnyside_tahoe_city_2026_06_11_0569ecac.jpg",
-        "run": "stamp_posters_v2"
-      },
-      {
-        "stamp": "https://storage.googleapis.com/eklhad-web-public/stamps/pins/sunnyside_tahoe_city_2026_06_11_429c9014.png",
-        "badge": "https://storage.googleapis.com/eklhad-web-public/stamps/badges/sunnyside_tahoe_city_2026_06_11_494da97f.jpg",
-        "poster": "https://storage.googleapis.com/eklhad-web-public/stamps/posters/sunnyside_tahoe_city_2026_06_11_c8e72255.jpg",
-        "run": "stamp_posters"
+        "stamp": "https://storage.googleapis.com/eklhad-web-public/stamps/pins/sunnyside_tahoe_city_2019_12_21_0e449128.png",
+        "badge": "https://storage.googleapis.com/eklhad-web-public/stamps/badges/sunnyside_tahoe_city_2019_12_21_0d4b4a3a.jpg",
+        "poster": "https://storage.googleapis.com/eklhad-web-public/stamps/posters/sunnyside_tahoe_city_2019_12_21_7f07ae91.jpg",
+        "run": "sunnyside_replacement"
       }
     ],
-    "badge": "https://storage.googleapis.com/eklhad-web-public/stamps/badges/sunnyside_tahoe_city_2026_06_11_ab4f040b.jpg"
+    "stamp": "https://storage.googleapis.com/eklhad-web-public/stamps/pins/sunnyside_tahoe_city_2019_12_21_0e449128.png",
+    "badge": "https://storage.googleapis.com/eklhad-web-public/stamps/badges/sunnyside_tahoe_city_2019_12_21_0d4b4a3a.jpg",
+    "poster": "https://storage.googleapis.com/eklhad-web-public/stamps/posters/sunnyside_tahoe_city_2019_12_21_7f07ae91.jpg"
   },
   "Sutton": {
     "slug": "sutton",
