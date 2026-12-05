@@ -54,3 +54,6 @@ photos/
 
 # Agent skills live in eklhad-config, not here
 .agents/
+
+# Written by every test run and by the pre-commit hook
+web/coverage.out
