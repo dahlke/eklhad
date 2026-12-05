@@ -129,7 +129,17 @@ function addTravelArcs(map: any, locations: Location[]) {
 const MAPBOX_ACCESS_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string;
 const MAPBOX_STYLE_SATELLITE = "mapbox://styles/mapbox/satellite-v9";
 
-function Map() {
+// The art styles have repainted copies of each poster (or photo) beside the original,
+// published by scripts/style_publish.py
+const PAINTED = ["impressionist", "surrealist"];
+const styledUrl = (url: string, art: string) =>
+	PAINTED.includes(art) ? url.replace(/\/(photos|posters)\/([^/]+)\.\w+$/, `/$1/styled/${art}/$2.jpg`) : url;
+// A place added since the last repaint shows its original
+const fallBackTo = (url: string) => (e: React.SyntheticEvent<HTMLImageElement>) => {
+	if (e.currentTarget.src !== url) e.currentTarget.src = url;
+};
+
+function Map({ art = "" }: { art?: string }) {
 	const { items: allLocations } = useLocations();
 	// Notable places last, so their markers draw on top of everything else
 	const locations = useMemo(
@@ -283,7 +293,8 @@ function Map() {
 
 			// Hover shows the stamp poster when there is one, else the photo; both have /thumbs/ copies
 			const fullUrl = location.posterurl || location.photourl || "";
-			const thumbUrl = fullUrl.replace("/photos/", "/photos/thumbs/").replace("/posters/", "/posters/thumbs/");
+			const toThumb = (url: string) => url.replace("/photos/", "/photos/thumbs/").replace("/posters/", "/posters/thumbs/");
+			const thumbUrl = toThumb(fullUrl);
 
 			return (
 				<Marker
@@ -309,7 +320,7 @@ function Map() {
 						</div>
 						{fullUrl ? (
 							<div className="marker-photo-tooltip">
-								<img src={thumbUrl} alt={location.city} className="tooltip-photo" loading="lazy" />
+								<img src={toThumb(styledUrl(fullUrl, art))} onError={fallBackTo(thumbUrl)} alt={location.city} className="tooltip-photo" loading="lazy" />
 								<div className="tooltip-city-name">
 									<span>{location.city}</span>
 									<span className="tooltip-region-name">{regionLabel}</span>
@@ -325,7 +336,7 @@ function Map() {
 				</Marker>
 			);
 		});
-	}, [locations]);
+	}, [locations, art]);
 
 	return (
 		<div id="map">
@@ -347,7 +358,8 @@ function Map() {
 			{lightboxUrl && createPortal(
 				<div className="lightbox-overlay" onClick={() => setLightboxUrl(null)}>
 					<img
-						src={lightboxUrl}
+						src={styledUrl(lightboxUrl, art)}
+						onError={fallBackTo(lightboxUrl)}
 						alt="Location"
 						className="lightbox-img"
 						onClick={(e) => e.stopPropagation()}

@@ -1398,31 +1398,20 @@
   },
   "Chantilly": {
     "slug": "chantilly",
-    "url": "https://storage.googleapis.com/eklhad-web-public/photos/chantilly_2022_01_09.png",
-    "date": "January 9, 2022",
+    "url": "https://storage.googleapis.com/eklhad-web-public/photos/chantilly_2022_08_16.png",
+    "date": "August 16, 2022",
     "emoji": "🛩️",
-    "stamp": "https://storage.googleapis.com/eklhad-web-public/stamps/pins/chantilly_2022_01_09_042a2505.png",
-    "poster": "https://storage.googleapis.com/eklhad-web-public/stamps/posters/chantilly_2022_01_09_8d9fc851.jpg",
     "stamps": [
       {
-        "stamp": "https://storage.googleapis.com/eklhad-web-public/stamps/pins/chantilly_2022_01_09_4ff01cb6.png",
-        "poster": "https://storage.googleapis.com/eklhad-web-public/stamps/posters/chantilly_2022_01_09_4ff01cb6.jpg",
-        "run": "stamp_posters"
-      },
-      {
-        "stamp": "https://storage.googleapis.com/eklhad-web-public/stamps/pins/chantilly_2022_01_09_042a2505.png",
-        "badge": "https://storage.googleapis.com/eklhad-web-public/stamps/badges/chantilly_2022_01_09_52d74029.jpg",
-        "poster": "https://storage.googleapis.com/eklhad-web-public/stamps/posters/chantilly_2022_01_09_8d9fc851.jpg",
-        "run": "stamp_posters"
+        "stamp": "https://storage.googleapis.com/eklhad-web-public/stamps/pins/chantilly_2022_08_16_042a2505.png",
+        "badge": "https://storage.googleapis.com/eklhad-web-public/stamps/badges/chantilly_2022_08_16_d234c6aa.jpg",
+        "poster": "https://storage.googleapis.com/eklhad-web-public/stamps/posters/chantilly_2022_08_16_bf32cc90.jpg",
+        "run": "chantilly_replacement"
       }
     ],
-    "badge": "https://storage.googleapis.com/eklhad-web-public/stamps/badges/chantilly_2022_01_09_52d74029.jpg",
-    "alternates": [
-      {
-        "url": "https://storage.googleapis.com/eklhad-web-public/photos/chantilly_2022_08_16_alt.png",
-        "source": "chantilly_2022_08_16_IMG_1398.heic"
-      }
-    ]
+    "stamp": "https://storage.googleapis.com/eklhad-web-public/stamps/pins/chantilly_2022_08_16_042a2505.png",
+    "badge": "https://storage.googleapis.com/eklhad-web-public/stamps/badges/chantilly_2022_08_16_d234c6aa.jpg",
+    "poster": "https://storage.googleapis.com/eklhad-web-public/stamps/posters/chantilly_2022_08_16_bf32cc90.jpg"
   },
   "Charleston": {
     "slug": "charleston",
