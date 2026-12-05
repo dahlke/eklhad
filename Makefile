@@ -97,7 +97,7 @@ go_test:
 
 .PHONY: go_server_run
 go_server_run:
-	cd web && go run main.go
+	cd web && go run main.go -host 127.0.0.1
 
 .PHONY: go_build_linux
 go_build_linux:

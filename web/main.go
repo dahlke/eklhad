@@ -322,6 +322,7 @@ func main() {
 	}
 
 	portPtr := flag.Int("port", appPort, "The port to run the HTTP app on (default: 3554, or PORT env var).")
+	hostPtr := flag.String("host", "", "The interface to bind (default: all, which Cloud Run needs). Use 127.0.0.1 for local dev.")
 	productionPtr := flag.Bool("production", false, "If true, run the app over HTTPS.")
 	runWorkersPtr := flag.Bool("workers", false, "If true, run all the workers in Go routines.")
 	flag.Parse()
@@ -397,7 +398,7 @@ func main() {
 		}
 
 		log.Info("Starting HTTP server...")
-		err := http.ListenAndServe(fmt.Sprintf(":%d", appPort), handler)
+		err := http.ListenAndServe(fmt.Sprintf("%s:%d", *hostPtr, appPort), handler)
 		log.Error(err)
 	}
 }
