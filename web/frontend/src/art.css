@@ -1,25 +1,15 @@
 /*
  * Photos match the style they are shown in. Classic (no data-art) is the
- * original serif page and leaves photos alone. Digital turns
- * the map's photo stamps, hover photos and full-size photos blue, like the
- * terrain, and breaks the larger ones into dots. The art styles
- * (data-art on <html>, set in App.tsx) repaint the panel, the map and the
- * photos, each in a light and a dark version.
+ * original serif page and leaves photos alone. Digital, Impressionist and
+ * Surrealist show their own copies of the map's photos (see Map.tsx); Digital
+ * also turns the small photo stamps blue. The styles (data-art on <html>, set
+ * in App.tsx) repaint the panel, the map and the photos, each in a light and a
+ * dark version.
  */
 
-/* Plain page: photos in the terrain's blue. The hover photo is large enough to
-   break into dots as well; the small stamps would turn to mush. */
-[data-art="digital"] .stamp-badge,
-[data-art="digital"] .tooltip-photo,
-[data-art="digital"] .lightbox-img {
+/* Digital: the small stamps in blue */
+[data-art="digital"] .stamp-badge {
     filter: grayscale(1) sepia(1) hue-rotate(175deg) saturate(2.6) contrast(1.15);
-}
-[data-art="digital"] .tooltip-photo,
-[data-art="digital"] .lightbox-img {
-    -webkit-mask-image: radial-gradient(circle, #000 52%, transparent 56%);
-    mask-image: radial-gradient(circle, #000 52%, transparent 56%);
-    -webkit-mask-size: 4px 4px;
-    mask-size: 4px 4px;
 }
 
 /* The bar of choices, in every style */

@@ -4,7 +4,7 @@
 # dependencies = ["Pillow", "google-cloud-storage"]
 # ///
 """
-Publishes the repaints from style_photos.py to the public bucket, at paths the
+Publishes the copies from style_photos.py and style_led.py to the public bucket, at paths the
 map derives from each place's poster (or photo) URL:
 
     stamps/posters/styled/<style>/<poster>.jpg, plus posters/thumbs/styled/...
@@ -16,7 +16,7 @@ a repaint is redone, so they are cached for a day rather than a year.
 
 Usage:
     GOOGLE_APPLICATION_CREDENTIALS=~/.gcp/eklhad-web-packer.json \
-        uv run scripts/style_publish.py [--dry-run]
+        uv run scripts/style_publish.py [--dry-run] [--styles digital]
 """
 
 import argparse
@@ -30,7 +30,7 @@ from PIL import Image, ImageOps
 PHOTOS_JSON = Path(__file__).parent / "../web/data/locationPhotos.json"
 OUT = Path.home() / "eklhad-takeout/styled"
 BASE = "https://storage.googleapis.com/eklhad-web-public/"
-STYLES = ("impressionist", "surrealist")
+STYLES = ("digital", "impressionist", "surrealist")
 PHOTO_W = round(1600 * 0.58)  # stamp_local.py's poster: the photo fills the left 58% of 1600x1200
 
 
@@ -51,6 +51,7 @@ def poster_of(url):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dry-run", action="store_true", help="build the files but upload nothing")
+    ap.add_argument("--styles", nargs="*", default=list(STYLES))
     args = ap.parse_args()
 
     bucket = None
@@ -61,7 +62,7 @@ def main():
     sent, missing = 0, []
     for place, e in sorted(json.loads(PHOTOS_JSON.read_text()).items()):
         stem = Path(e["url"]).stem
-        for style in STYLES:
+        for style in args.styles:
             src = OUT / style / f"{stem}.png"
             if not src.exists():
                 missing.append(f"{place} ({style})")

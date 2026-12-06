@@ -49,6 +49,20 @@ const SWELL_METERS = 9;
 
 // Colors for the art styles, light and dark: water, land, landmarks, and the lights
 const ART = {
+    digital: {
+        light: {
+            water: ["#0087b3", "#006f99", "#0a9fc4"],
+            land: ["#b0068a", "#7a0fb8", "#c8137a"],
+            mark: ["#2a0a8f", "#005f85", "#8f0a6a"],
+            light: "#d9338f",
+        },
+        dark: {
+            water: ["#00e5ff", "#18c8ff", "#00b3d9"],
+            land: ["#ff2bd6", "#c03bff", "#ff4fa3"],
+            mark: ["#e6fbff", "#7df9ff", "#ff79e8"],
+            light: "#ff2bd6",
+        },
+    },
     impressionist: {
         light: {
             water: ["#7fa8d6", "#a9c3e6", "#8fb7c9", "#c3b6e0", "#f2d9c2"],
@@ -327,7 +341,10 @@ export function ParticleCanvas({ style, onStyle }: { style: string; onStyle: (st
                     } else {
                         const pick = (k * 2654435761) >>> 8; // a stable pseudo-random number per dot
                         const color = land ? landAt + pick % palette.land.length : pick % palette.water.length;
-                        if (art === "impressionist") {
+                        if (art === "digital") {
+                            // Square pixels
+                            put(color, edge, x - 0.85, y - 0.85, 1.7, 1.7);
+                        } else if (art === "impressionist") {
                             // Dabs: flat strokes on water, squarer ones on land
                             if (land) put(color, edge * 0.85, x - 1.5, y - 1.5, 3, 3);
                             else put(color, edge * 0.85, x - 2.2, y - 0.9, 4.5, 1.8);
@@ -399,7 +416,7 @@ export function ParticleCanvas({ style, onStyle }: { style: string; onStyle: (st
         // Impressionist: a low orange sun and its broken reflection on the water.
         // Surrealist: a soft clock sliding off the sky.
         function drawSky(now: number, dark: boolean, art: Art) {
-            if (!art) return;
+            if (!art || art === "digital") return;
             const x = W * 0.74;
             const y = H * 0.2;
             ctx!.fillStyle = ctx!.strokeStyle = ART[art][dark ? "dark" : "light"].light;
@@ -450,11 +467,19 @@ export function ParticleCanvas({ style, onStyle }: { style: string; onStyle: (st
             ctx!.clearRect(0, 0, W, H);
             const dark = document.documentElement.classList.contains("dark");
             const style = document.documentElement.dataset.art;
-            const art = (style === "digital" ? undefined : style) as Art; // Classic and Digital share the plain dots
+            const art = style as Art;
             if (scenes.length) {
                 drawSky(now, dark, art);
                 drawTerrain(now, dark, art);
                 drawGlow(dark, art);
+                // Digital: scanlines carved out of the neon
+                if (art === "digital") {
+                    ctx!.globalCompositeOperation = "destination-out";
+                    ctx!.globalAlpha = 0.35;
+                    for (let y = 0; y < H; y += 3) ctx!.fillRect(0, y, W, 1);
+                    ctx!.globalAlpha = 1;
+                    ctx!.globalCompositeOperation = "source-over";
+                }
                 ctx!.globalCompositeOperation = "destination-out";
                 ctx!.drawImage(mask, 0, 0, W, H);
                 ctx!.globalCompositeOperation = "source-over";

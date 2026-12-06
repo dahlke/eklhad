@@ -129,9 +129,9 @@ function addTravelArcs(map: any, locations: Location[]) {
 const MAPBOX_ACCESS_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string;
 const MAPBOX_STYLE_SATELLITE = "mapbox://styles/mapbox/satellite-v9";
 
-// The art styles have repainted copies of each poster (or photo) beside the original,
-// published by scripts/style_publish.py
-const PAINTED = ["impressionist", "surrealist"];
+// The styles have their own copies of each poster (or photo) beside the original:
+// an LED wall for Digital, repaints for the others. scripts/style_publish.py uploads them.
+const PAINTED = ["digital", "impressionist", "surrealist"];
 const styledUrl = (url: string, art: string) =>
 	PAINTED.includes(art) ? url.replace(/\/(photos|posters)\/([^/]+)\.\w+$/, `/$1/styled/${art}/$2.jpg`) : url;
 // A place added since the last repaint shows its original
