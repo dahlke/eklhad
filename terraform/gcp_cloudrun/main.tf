@@ -66,7 +66,9 @@ resource "google_service_account_iam_member" "cloud_run_act_as_packer" {
 }
 
 locals {
-  container_image = "${var.docker_hub_user}/${var.docker_image_name}:${var.docker_image_tag}"
+  # Pulled from the project's own registry: Docker Hub images reach Cloud Run through
+  # mirror.gcr.io, which Docker Hub rate-limits
+  container_image = "gcr.io/${var.gcp_project}/${var.docker_image_name}:${var.docker_image_tag}"
 }
 
 # Cloud Run service
