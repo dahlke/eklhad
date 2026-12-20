@@ -1,10 +1,9 @@
 /*
- * Photos match the style they are shown in. Classic (no data-art) is the
- * original serif page and leaves photos alone. Digital, Impressionist and
- * Surrealist show their own copies of the map's photos (see Map.tsx); Digital
- * also turns the small photo stamps blue. The styles (data-art on <html>, set
- * in App.tsx) repaint the panel, the map and the photos, each in a light and a
- * dark version.
+ * Photos stay as they were taken in every style; the stamps change with it.
+ * Digital, Impressionist and Surrealist show their own copy of each stamp
+ * poster (see Map.tsx), and Digital turns the small pin badges blue. The
+ * styles (data-art on <html>, set in App.tsx) repaint the panel and the map,
+ * each in a light and a dark version.
  */
 
 /* Digital: the small stamps in blue */

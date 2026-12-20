@@ -129,11 +129,15 @@ function addTravelArcs(map: any, locations: Location[]) {
 const MAPBOX_ACCESS_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN as string;
 const MAPBOX_STYLE_SATELLITE = "mapbox://styles/mapbox/satellite-v9";
 
-// The styles have their own copies of each poster (or photo) beside the original:
-// an LED wall for Digital, repaints for the others. scripts/style_publish.py uploads them.
-const PAINTED = ["digital", "impressionist", "surrealist"];
+// The styles have their own copy of each stamp poster beside the original: the same photo
+// with the stamp redone as an LED sign or a painting. The painted styles restyle the pin
+// badges too. scripts/style_stamps.py and style_publish.py make and upload them.
+const STYLED = ["digital", "impressionist", "surrealist"];
+const STYLED_BADGES = ["impressionist", "surrealist"];
 const styledUrl = (url: string, art: string) =>
-	PAINTED.includes(art) ? url.replace(/\/(photos|posters)\/([^/]+)\.\w+$/, `/$1/styled/${art}/$2.jpg`) : url;
+	(url.includes("/badges/") ? STYLED_BADGES : STYLED).includes(art)
+		? url.replace(/\/(posters|badges)\/([^/]+)\.\w+$/, `/$1/styled/${art}/$2.jpg`)
+		: url;
 // A place added since the last repaint shows its original
 const fallBackTo = (url: string) => (e: React.SyntheticEvent<HTMLImageElement>) => {
 	if (e.currentTarget.src !== url) e.currentTarget.src = url;
@@ -312,7 +316,7 @@ function Map({ art = "" }: { art?: string }) {
 					>
 						<div className={markerClassName}>
 							{badge
-								? <img className="stamp-badge" src={badge} alt="" loading="lazy" />
+								? <img className="stamp-badge" src={styledUrl(badge, art)} onError={fallBackTo(badge)} alt="" loading="lazy" />
 								: hasPhoto
 								? <span className="photo-emoji-label">{location.photoemoji || "📷"}</span>
 								: markerIcon
