@@ -35,11 +35,13 @@
 			"startDate": "2025-10-06",
 			"highlights": [
 				"Joined as LangChain's first Deployed Engineering leader. Hired across regions as the team grew from a handful of engineers to dozens, and started its college recruiting program.",
-				"Work directly with enterprise customers putting agents into production on LangSmith and LangGraph.",
-				"Ran the Partner team on an interim basis and was product manager for a new LangSmith product area.",
+				"Work directly with enterprise customers building agents and getting them into production, across the LangChain stack.",
+				"Own several internal platforms and still write code every day.",
+				"Run the path that gets what the team learns from customers back to product.",
+				"Picked up work outside the core role, including interim partner management and product managing LangSmith for Coding Agents.",
 				"Wrote 'Model Neutrality' for the LangChain blog and co-wrote the Agentic Operating Model whitepaper for executives.",
 				"Spoke at Partners LIVE at AWS re:Invent, on the Context podcast, at a Tavily session with Nebius, and on panels with Arcade.",
-				"Built the team's onboarding, interview process and tooling, and set up the feedback path from field engineers to product."
+				"Built the team's onboarding and interview process."
 			]
 		},
 		{
