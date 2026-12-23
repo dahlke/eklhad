@@ -6,6 +6,12 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": ["-c", "cd web && go run main.go -host 127.0.0.1 -port 3554"],
       "port": 3554
+    },
+    {
+      "name": "eklhad-frontend",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd web/frontend && bun run dev --port 3000"],
+      "port": 3000
     }
   ]
 }

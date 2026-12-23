@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useState, useEffect, useLayoutEffect, useRef } from "react";
 
 const Map = lazy(() => import("./component/map/Map"));
+const Globe = lazy(() => import("./component/globe/Globe"));
 
 import "./App.css";
 import "./art.css";
@@ -64,9 +65,27 @@ function loadFonts(style: string) {
     document.head.appendChild(link);
 }
 
+// Prototype of a Mapbox-free globe you fly around, at /fly
+function FlyPage() {
+    const [style, setStyle] = useState("");
+    useLayoutEffect(() => {
+        if (style) document.documentElement.dataset.art = style;
+        else delete document.documentElement.dataset.art;
+        loadFonts(style);
+    }, [style]);
+    return (
+        <div className="fixed inset-0">
+            <Suspense fallback={mapFallback}>
+                <Globe art={style} onArt={setStyle} />
+            </Suspense>
+        </div>
+    );
+}
+
 function App() {
     const path = window.location.pathname.replace(/\/+$/, "");
     if (path === "/map") return <MapPage />;
+    if (path === "/fly") return <FlyPage />;
     return <Home openingStyle={STYLE_PAGES[path] ?? ""} />;
 }
 
