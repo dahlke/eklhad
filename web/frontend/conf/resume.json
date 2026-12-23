@@ -6,7 +6,7 @@
 		"email": "neil+eklhad-web@dahlke.io",
 		"phone": "cell not available here",
 		"website": "http://dahlke.io",
-		"summary": "Engineering leader with 10+ years in software development, solutions engineering, and field leadership across AI, infrastructure, and data. Won Solutions Engineer of the Year and President's Club multiple times as an individual contributor, then founded and built the Deployed Engineering team at LangChain. Technical depth spans AI/ML frameworks, cloud infrastructure, and distributed systems, with a history of staying close to customers and feeding field insights directly into product decisions.",
+		"summary": "Engineering leader with more than ten years in software engineering, solutions engineering and field leadership, across data, infrastructure and AI. Joined LangChain as its first Deployed Engineering leader. Earlier in solutions engineering at Temporal, HashiCorp and SingleStore, with SE of the Year awards at the last two.",
 		"location": {
 			"address": "",
 			"postalCode": "91402",
@@ -34,18 +34,12 @@
 			"website": "https://langchain.com",
 			"startDate": "2025-10-06",
 			"highlights": [
-				"Lead the Deployed Engineering team from its founding, including all hiring, onboarding, and process development; the team consistently beats quota.",
-				"Scaled the team from single digits to double digits in a single half, personally conducting 500+ interviews in the same period, and stood up a college recruiting program.",
-				"Manage a portfolio of strategic accounts as a certified technical resource, focused on adoption, expansion, and renewals.",
-				"Co-authored the executive Agentic Operating Model whitepaper and contribute as a core member of GTM/product leadership.",
-				"Created the Agent Development Lifecycle (ADLC) talk track — now a company-wide narrative asset featured in executive pitches and the company pitch deck — and contributed to the 'Own your Intelligence' narrative.",
-				"Published 'Model Neutrality' on the LangChain blog, cited by candidates as a reason for joining the company.",
-				"Represent LangChain at industry events, including the Partners Live session at AWS re:Invent, the Context podcast, a Tavily session with Nebius, and panels with Arcade.",
-				"Built the Deployed Engineering ops automation suite, a library of ~100 technical assets for deployed engineers and customer success, and a set of KPI dashboards used company-wide.",
-				"Run quarterly business reviews across all regions to connect customer engineering teams to business goals.",
-				"Contribute to pricing strategy and maintain forecasting models to support revenue planning.",
-				"Manage the feature request and feedback process between field engineers and product teams, driving faster turnaround on key customer requests.",
-				"Develop and run onboarding programs, enablement docs, and technical tooling to get new hires productive faster."
+				"Joined as LangChain's first Deployed Engineering leader. Hired across regions as the team grew from a handful of engineers to dozens, and started its college recruiting program.",
+				"Work directly with enterprise customers putting agents into production on LangSmith and LangGraph.",
+				"Ran the Partner team on an interim basis and was product manager for a new LangSmith product area.",
+				"Wrote 'Model Neutrality' for the LangChain blog and co-wrote the Agentic Operating Model whitepaper for executives.",
+				"Spoke at Partners LIVE at AWS re:Invent, on the Context podcast, at a Tavily session with Nebius, and on panels with Arcade.",
+				"Built the team's onboarding, interview process and tooling, and set up the feedback path from field engineers to product."
 			]
 		},
 		{
@@ -55,12 +49,10 @@
 			"startDate": "2024-07-01",
 			"endDate": "2025-09-26",
 			"highlights": [
-				"Educated customers and technical stakeholders on Temporal through presentations, whiteboarding sessions, and technical documentation.",
-				"Worked with Account Executives and sales teams on account strategy, opportunity qualification, scoping, and sizing.",
-				"Positioned Temporal against competing technologies and architectural approaches in a still-developing market.",
-				"Built application prototypes and provided hands-on support across Java, Golang, TypeScript, Python, C#, and PHP.",
-				"Advised engineering teams on security, scalability, reliability, cost, and maintainability.",
-				"Maintained relationships with technical decision-makers through post-sales implementation."
+				"Pre-sales and post-sales architect for enterprise customers adopting Temporal Cloud.",
+				"Built prototypes and gave hands-on help in Java, Go, TypeScript, Python, C# and PHP.",
+				"Advised engineering teams on security, scale, reliability and cost.",
+				"Wrote and spoke for Temporal, including an AWS partner blog post and a talk at PyCon."
 			]
 		},
 		{
@@ -70,12 +62,10 @@
 			"startDate": "2021-02-01",
 			"endDate": "2024-06-28",
 			"highlights": [
-				"Promoted to Sr. Staff based on consistent quota overachievement, Vault expertise, and contributions across the broader organization.",
-				"Handled pre-sales (discovery, value prop, architectural design) for new products and post-sales (onboarding, growth, expansion) for existing ones.",
-				"Served as the escalation point and product subject matter expert for practitioners and executives across Fortune 50 accounts.",
-				"Triaged all Vault field requests and embedded with the product team on roadmap direction, maintaining a feedback loop between field, engineering, and go-to-market.",
-				"Designed training, demos, workshops, and competitive analysis documentation for customers and the sales team.",
-				"Selected for the Top Financials program, working with HashiCorp's most strategic financial services accounts."
+				"Led the Vault subject matter expert program and was the escalation point for Fortune 50 accounts.",
+				"Triaged every Vault field request and worked with the product team on the roadmap.",
+				"Built training, demos, workshops and competitive material for customers and the sales team.",
+				"Selected for the Top Financials program, covering HashiCorp's largest financial services accounts."
 			]
 		},
 		{
@@ -85,11 +75,10 @@
 			"startDate": "2018-11-19",
 			"endDate": "2021-02-01",
 			"highlights": [
-				"Promoted from Senior to Staff Solutions Engineer in the West region based on quota attainment and team contributions.",
-				"Led pre-sales activities across Fortune 500 accounts, including discovery, value prop, architectural design, and working directly with executive decision-makers.",
-				"Worked across the full HashiCorp product suite, including Terraform, Vault, Consul, Nomad, and Boundary.",
-				"Mentored new Solutions Engineers and helped build out demo frameworks and team enablement.",
-				"Earned SE of the Quarter and SE of the Year recognition in FY20, consistently exceeding quota throughout the West region tenure."
+				"Pre-sales for Fortune 500 accounts in the West, from discovery through architecture, often with executive decision-makers.",
+				"Covered Terraform, Vault, Consul, Nomad and Boundary.",
+				"Mentored new solutions engineers and helped build the team's demo framework.",
+				"Promoted from Senior to Staff. SE of the Year for the West in FY20 and FY21."
 			]
 		},
 		{
@@ -99,11 +88,10 @@
 			"startDate": "2017-03-01",
 			"endDate": "2018-11-16",
 			"highlights": [
-				"Led technical evaluations with enterprise customers including Goldman Sachs, Pinterest, and Uber, demonstrating SingleStore's real-time analytics capabilities.",
-				"Designed and architected database solutions for customer workloads, including schema optimization, query tuning, and performance benchmarking.",
-				"Delivered technical presentations and product demonstrations to C-level executives and engineering teams at Fortune 500 companies.",
-				"Worked with sales teams on technical proposals, RFP responses, and custom solution architectures.",
-				"Built reusable demos, tools, and technical collateral to speed up the sales process and enable the broader team."
+				"Led the West solutions engineering team.",
+				"Ran technical evaluations with customers including Goldman Sachs, Pinterest and Uber.",
+				"Designed schemas, tuned queries and ran benchmarks for customer workloads.",
+				"Built demos and tools that the rest of the team reused."
 			]
 		},
 		{
@@ -113,10 +101,10 @@
 			"startDate": "2015-11-01",
 			"endDate": "2017-03-01",
 			"highlights": [
-				"Partnered with Account Executives on new logo acquisition and account expansion across Fortune 100 accounts, serving as the primary technical resource throughout the sales cycle.",
-				"Led technical evaluations including query tuning, load testing, and competitive benchmarking against Oracle, SQL Server, Postgres, Snowflake, and other data platforms.",
-				"Relayed customer requirements and field feedback to Product and Engineering to influence the roadmap.",
-				"Earned SE of the Year (Global) recognition, consistently exceeding quota across the West region."
+				"Primary technical contact for new and existing Fortune 100 accounts through the sales cycle.",
+				"Ran evaluations and benchmarks against Oracle, SQL Server, Postgres and Snowflake.",
+				"Passed customer requirements back to product and engineering.",
+				"SE of the Year, Global."
 			]
 		},
 		{
@@ -126,9 +114,8 @@
 			"startDate": "2013-12-01",
 			"endDate": "2015-11-01",
 			"highlights": [
-				"Built frontend interfaces and data visualization tools for SingleStore's real-time analytics database product.",
-				"Developed deep product knowledge working directly alongside the engineering team, which later supported a move into Solutions Engineering.",
-				"Translated design mockups and prototypes into large-scale web applications."
+				"Built the web interface and data visualization tools for the database.",
+				"Moved into solutions engineering after two years on the engineering team."
 			]
 		},
 		{
@@ -139,8 +126,7 @@
 			"endDate": "2013-12-01",
 			"summary": "",
 			"highlights": [
-				"Built and maintained frontend features for Globus, a research data management platform used by universities and national labs.",
-				"Worked alongside researchers to translate technical requirements into software."
+				"Built frontend features for Globus, a research data platform used by universities and national labs."
 			]
 		}
 	],
