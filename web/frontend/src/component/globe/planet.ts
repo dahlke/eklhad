@@ -36,11 +36,14 @@ const TOWN_KM = 120;
 const placeRank = (l: Location) =>
 	(l.current ? 10 : 0) + (l.notable ? Math.min(Math.max(l.notability || 1, 1), 3) : 0) + (l.photourl ? 0.5 : 0);
 
+// Sacramento has its own beam, so it founds a town ahead of the equally ranked places around it
+const first = (l: Location) => Number(l.city === "Sacramento");
+
 // The strongest places found towns; the rest join the nearest one in reach
 export function buildTowns(locations: Location[]): Town[] {
 	const minDot = Math.cos(TOWN_KM / 6371);
 	const towns: Town[] = [];
-	for (const l of locations.filter((l) => !l.layover).sort((a, b) => placeRank(b) - placeRank(a))) {
+	for (const l of locations.filter((l) => !l.layover).sort((a, b) => placeRank(b) - placeRank(a) || first(b) - first(a))) {
 		const pos = toVec(l.lat, l.lng);
 		let best: Town | null = null;
 		let bestDot = minDot;

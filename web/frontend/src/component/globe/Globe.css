@@ -81,6 +81,41 @@
 	}
 }
 
+/* The stamps are printed on cream paper. Multiplying it by one of these gives them paper that suits
+   the globe, and keeps the ink. */
+.globe,
+.globe-lightbox {
+	--print: rgb(178 220 255);
+
+	.dark & {
+		--print: rgb(128 176 226);
+	}
+	&[data-look="surrealist"] {
+		--print: rgb(240 206 166);
+	}
+	.dark &[data-look="surrealist"] {
+		--print: rgb(214 170 122);
+	}
+}
+.globe-poster,
+.globe-label-pin {
+	position: relative;
+	isolation: isolate;
+}
+.globe-poster::after,
+.globe-label-pin:has(img)::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: var(--print);
+	mix-blend-mode: multiply;
+	pointer-events: none;
+}
+/* The photo fills the left 58% (PHOTO_SHARE in scripts/stamp_local.py) and keeps its own colors */
+.globe-poster::after {
+	left: 58%;
+}
+
 .globe-canvas,
 .globe-labels {
 	position: absolute;
@@ -160,6 +195,32 @@
 	svg {
 		width: 22px;
 		height: 22px;
+	}
+}
+/* A favorite city, whose 3D model stands where the pin would be */
+.globe-label.is-model {
+	transition: none;
+
+	.globe-label-pin {
+		display: none;
+	}
+	.globe-label-name {
+		font-size: 11px;
+		font-weight: 600;
+		color: var(--soft);
+	}
+	&::before {
+		inset: -26px 0 0;
+		content: "";
+		position: absolute;
+	}
+	&.is-nameless .globe-label-name {
+		width: 26px;
+		height: 26px;
+		opacity: 0;
+	}
+	&.is-nameless::before {
+		inset: 0;
 	}
 }
 .globe-label-pin {
@@ -469,7 +530,7 @@
 	}
 }
 
-/* What happens when someone clicks a city's beam */
+/* What happens when someone arrives in a city, over everything else for a few seconds */
 .globe-egg {
 	position: absolute;
 	inset: 0;
@@ -483,26 +544,34 @@
 		font-style: normal;
 		line-height: 1;
 		white-space: nowrap;
-		animation: 3.4s linear var(--wait) both;
+		filter: drop-shadow(0 2px 3px rgba(20, 40, 65, 0.25));
+		animation: 3.6s linear var(--wait) both;
+	}
+	span {
+		display: inline-block;
 	}
 	p {
 		position: absolute;
-		top: 24%;
+		top: 15%;
 		left: 50%;
-		padding: 10px 22px;
+		width: max-content;
+		max-width: calc(100cqw - 32px);
+		padding: 8px 18px;
 		border-radius: var(--corner);
 		border: 1px solid var(--line);
 		background: var(--panel);
 		font-family: "Playfair Display", Georgia, serif;
-		font-size: 1.5rem;
+		font-size: 1.2rem;
 		font-weight: 700;
+		line-height: 1.15;
 		text-align: center;
+		text-wrap: balance;
 		color: var(--title);
 		transform: translateX(-50%);
-		animation: globe-egg-line 7s ease both;
+		animation: globe-egg-line 9s ease both;
 	}
 	&.is-fall i {
-		top: -50px;
+		top: -90px;
 		animation-name: globe-egg-fall;
 	}
 	&.is-rise i {
@@ -512,22 +581,66 @@
 	}
 	&.is-twinkle i {
 		top: var(--y);
-		animation: globe-egg-twinkle 0.9s ease-in-out var(--wait) 4 both;
+		animation: globe-egg-twinkle 1s ease-in-out var(--wait) 5 both;
+	}
+	/* One big thing, scaled down when it is several faces long */
+	&.is-big i {
+		--size: calc(min(26cqw, 20cqh, 130px) / (0.45 + 0.55 * var(--faces)));
+	}
+	&.is-big.is-rise i {
+		left: calc(50% - var(--size) / 2);
+		animation: globe-egg-launch 7s cubic-bezier(0.5, 0, 0.8, 0.6) 0.6s both;
 	}
 	&.is-cross i {
 		left: 0;
-		bottom: 26%;
-		font-size: 110px;
-		animation: globe-egg-cross 6s linear both;
+		bottom: 24%;
+		animation: globe-egg-cross 8.4s linear 0.2s both;
+	}
+	&.is-cross span {
+		transform-origin: 50% 100%;
+		animation: globe-egg-step 0.7s ease-in-out infinite alternate;
 	}
 	&.is-fog i {
-		left: calc(var(--x) - 40%);
-		top: var(--y);
-		width: 80%;
-		height: 42%;
+		left: calc(var(--x) - 55cqw);
+		top: calc(var(--y) - 12%);
+		width: 110cqw;
+		height: 34cqh;
 		border-radius: 50%;
-		background: radial-gradient(closest-side, rgba(240, 243, 247, 0.95), rgba(240, 243, 247, 0));
-		animation: globe-egg-fog 7s ease-in-out both;
+		background: radial-gradient(closest-side, #dfe4ea 35%, rgba(205, 213, 222, 0.6) 65%, rgba(205, 213, 222, 0));
+		filter: none;
+		.dark & {
+			background: radial-gradient(closest-side, rgba(170, 185, 202, 0.6) 25%, rgba(150, 168, 188, 0.35) 65%, rgba(150, 168, 188, 0));
+		}
+		animation: globe-egg-fog 9s ease-in-out both;
+	}
+}
+/* Floats over a city's beam or landmark, and plays its surprise */
+.globe-play {
+	position: absolute;
+	top: 0;
+	left: 0;
+	display: grid;
+	place-items: center;
+	width: 46px;
+	height: 46px;
+	border-radius: 50%;
+	border: 1px solid var(--line);
+	background: var(--panel);
+	font-size: 25px;
+	line-height: 1;
+	opacity: 0;
+	visibility: hidden;
+	transition: opacity 0.2s, visibility 0.2s;
+
+	&.is-shown {
+		opacity: 1;
+		visibility: visible;
+	}
+	&[hidden] {
+		display: none;
+	}
+	&:hover {
+		background: var(--paper);
 	}
 }
 
@@ -620,11 +733,21 @@
 @media (prefers-reduced-motion: reduce) {
 	.globe-card,
 	.globe-clock,
-	.globe-egg p {
-		animation: none;
+	.globe-egg p,
+	.globe-egg span {
+		animation: none !important;
 	}
+	/* Fade in and out in place */
 	.globe-egg i {
-		display: none;
+		animation: globe-egg-line 9s ease both !important;
+	}
+	.globe-egg:not(.is-big):not(.is-fog) i {
+		top: var(--y) !important;
+	}
+	.globe-egg.is-big i {
+		top: auto !important;
+		bottom: 24%;
+		left: calc(50% - var(--size) * var(--faces) / 2) !important;
 	}
 }
 
@@ -637,30 +760,34 @@
 
 @keyframes globe-egg-line {
 	0%, 100% { opacity: 0; }
-	8%, 88% { opacity: 1; }
+	6%, 90% { opacity: 1; }
 }
 @keyframes globe-egg-fall {
-	to { transform: translateY(calc(100cqh + 100px)) rotate(var(--turn)); }
+	to { transform: translateY(calc(100cqh + 180px)) rotate(var(--turn)); }
 }
 @keyframes globe-egg-rise {
 	70% { opacity: 1; }
-	100% { opacity: 0; transform: translateY(calc(-100cqh - 60px)); }
+	100% { opacity: 0; transform: translateY(calc(-100cqh - 90px)); }
+}
+@keyframes globe-egg-launch {
+	to { transform: translateY(calc(-100cqh - 450px)); }
 }
 @keyframes globe-egg-twinkle {
 	0%, 100% { opacity: 0; transform: scale(0.3); }
-	50% { opacity: 1; transform: scale(1.2); }
+	50% { opacity: 1; transform: scale(1.3); }
 }
 @keyframes globe-egg-cross {
-	0% { transform: translateX(100cqw) translateY(0); }
-	25% { transform: translateX(68cqw) translateY(-14px); }
-	50% { transform: translateX(35cqw) translateY(0); }
-	75% { transform: translateX(5cqw) translateY(-14px); }
-	100% { transform: translateX(-280px) translateY(0); }
+	from { transform: translateX(100cqw); }
+	to { transform: translateX(-105%); }
+}
+@keyframes globe-egg-step {
+	from { transform: rotate(-4deg); }
+	to { transform: translateY(-5px) rotate(4deg); }
 }
 @keyframes globe-egg-fog {
-	0% { opacity: 0; transform: translateX(-60%); }
-	35%, 70% { opacity: 1; }
-	100% { opacity: 0; transform: translateX(45%); }
+	0% { opacity: 0; transform: translateX(-70cqw); }
+	30%, 65% { opacity: 1; }
+	100% { opacity: 0; transform: translateX(70cqw); }
 }
 
 @keyframes globe-clock-sag {

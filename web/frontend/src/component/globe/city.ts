@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { beamFor, createBeams } from "./beams";
+import { createModels, landmarkSize, modelSpot } from "./models";
 import { toLatLng, toVec, treeline, type Town } from "./planet";
 import type { Palette } from "./themes";
 import type { BuiltTile, TileRequest } from "./cityWorker";
@@ -177,7 +178,9 @@ export function createCity(small: boolean, towns: Town[], woodsAt: (lat: number,
 
 	const beams = createBeams(towns, palette, 70), beamAt = towns.map((t) => { const at = beamFor(t)?.at; return at ? toVec(...at) : t.pos; });
 	const EAST = new THREE.Vector3(1, 0, 0), NORTH = new THREE.Vector3(0, 0, -1);
-	scene.add(beams.mesh);
+	const modelSun = { value: new THREE.Vector3(0, 1, 0) }, models = createModels(towns, palette, modelSun);
+	const modelAt = towns.map((t) => { const at = modelSpot(t); return at && toVec(...at); });
+	scene.add(beams.mesh, models.group);
 
 	const tmp = new THREE.Vector3();
 	/* The anchor: tile spots are kept in Mercator, scaled so meters are true here */
@@ -384,6 +387,12 @@ export function createCity(small: boolean, towns: Town[], woodsAt: (lat: number,
 				beams.place(i, tmp, up, EAST, NORTH, 2600, f.lit[i], f.time);
 			});
 			beams.commit();
+			modelSun.value.copy(light);
+			modelAt.forEach((at, i) => {
+				if (!at || at.dot(f.pos) < 0.99998) { models.hide(i); return; }
+				toLocal(at, tmp).y = groundAt(at);
+				models.place(i, tmp, up, EAST, NORTH, landmarkSize(f.dist), f.time);
+			});
 
 			u.uFocus.value.copy(focus); u.uEye.value.copy(camera.position);
 			u.uTreeline.value = treeline(toLatLng(f.pos).lat);
@@ -397,7 +406,7 @@ export function createCity(small: boolean, towns: Town[], woodsAt: (lat: number,
 		rest() { wants.clear(); for (const t of [...tiles.values()]) t.drop(); anchor = null; ready = 0; },
 		dispose() {
 			this.rest();
-			beams.dispose();
+			beams.dispose(); models.dispose();
 			workers.forEach((w) => w.terminate());
 			buildingLook.dispose(); shadowLook.dispose(); treeLook.dispose(); treeGeo.dispose(); firGeo.dispose(); sun.dispose(); sky.dispose();
 		},

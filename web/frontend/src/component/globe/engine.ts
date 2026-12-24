@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { R, KM, toLatLng, toVec, type Town, type Trip } from "./planet";
 import { beamFor } from "./beams";
+import { hasModel, landmarkSize, modelSpot } from "./models";
 import { createPalette, themeFor } from "./themes";
 import { createEarth } from "./earth";
 import { createCity } from "./city";
@@ -24,6 +25,7 @@ interface Options {
 	onState: (s: GlobeState) => void;
 	onFound: (town: number) => void;
 	onEgg: (town: number) => void; // someone clicked the town's beam up close
+	playButton: HTMLElement; // plays the city's surprise, and floats over its beam or landmark
 	badgeFor: (url: string) => string; // the copy for the style in use
 }
 
@@ -43,7 +45,7 @@ const VIEWS: Record<string, [number, number, number, number, number]> = {
 };
 // Where to stand to see a town, and which way to look
 export const standpoint = (t: Town) => {
-	const best = VIEWS[t.name], at = beamFor(t)?.at ?? toLatLng(t.pos);
+	const best = VIEWS[t.name], at = beamFor(t)?.at ?? modelSpot(t) ?? toLatLng(t.pos);
 	if (best) return { name: t.name, lat: best[0], lng: best[1], heading: best[4], wild: true };
 	const [lat, lng] = Array.isArray(at) ? at : [at.lat, at.lng];
 	return { name: t.name, lat, lng, heading: 20, wild: false };
@@ -184,10 +186,10 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		wake();
 	};
 	const visit = (i: number, slow = 0) => {
-		const best = VIEWS[towns[i].name], beam = beamFor(towns[i])?.at;
+		const best = VIEWS[towns[i].name], spot = beamFor(towns[i])?.at ?? modelSpot(towns[i]);
 		goal.tilt = best?.[3] ?? 1.05;
 		if (best) goTo(toVec(best[0], best[1]), i, best[2] / (KM * 1000), best[4] / 57.29578, slow);
-		else goTo(beam ? toVec(...beam) : towns[i].pos, i, TOWN_VIEW, undefined, slow);
+		else goTo(spot ? toVec(...spot) : towns[i].pos, i, TOWN_VIEW, undefined, slow);
 	};
 	const settle = () => { // stop where we are
 		flight = null;
@@ -294,17 +296,35 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		const now = performance.now(), dt = clamp(now - glide.at, 4, 100);
 		glide.x += ((dx * 1000) / dt - glide.x) * 0.4; glide.y += ((dy * 1000) / dt - glide.y) * 0.4; glide.at = now;
 	};
+	// How far up a landmark on the globe is, from 0 at its foot to 1 at its top. Leaves the answer in v.
+	const landmarkTop = (i: number, top: number) => v.copy(towns[i].pos).multiplyScalar(R + earth.townHeight[i] + 0.05).addScaledVector(earth.modelUp[i], top * earth.modelTall[i]);
 	const onUp = (e: PointerEvent) => {
 		if (!pointers.delete(e.pointerId)) return;
 		if (grip || performance.now() - glide.at > 60) glide.x = glide.y = 0; // held still before letting go
 		grip = gripped = null;
 		if (pointers.size || dragged || turning || e.type === "pointercancel" || performance.now() - downAt.t > 500) return;
 		const box = el.getBoundingClientRect();
-		if (cityMix > 0.5 && near !== null && beamFor(towns[near])) {
-			const at = beamFor(towns[near])!.at, foot = at ? toVec(...at) : towns[near].pos;
-			const [x0, y0, x1, y1] = [0, 600].flatMap((lift) => { city.project(foot, lift, v); return [(v.x * 0.5 + 0.5) * box.width, (0.5 - v.y * 0.5) * box.height]; });
-			const px = e.clientX - box.left, py = e.clientY - box.top, along = clamp(((px - x0) * (x1 - x0) + (py - y0) * (y1 - y0)) / Math.max(1, (x1 - x0) ** 2 + (y1 - y0) ** 2), 0, 1e6);
-			if (v.z < 1 && Math.hypot(px - x0 - along * (x1 - x0), py - y0 - along * (y1 - y0)) < 30) { opts.onEgg(near); return; }
+		// How many pixels the tap was from something standing up, given how to find its foot and top
+		const missedBy = (spot: (top: number) => THREE.Vector3, reach = 1) => {
+			const [x0, y0, x1, y1] = [0, 1].flatMap((top) => { v.copy(spot(top)); return [(v.x * 0.5 + 0.5) * box.width, (0.5 - v.y * 0.5) * box.height]; });
+			const px = e.clientX - box.left, py = e.clientY - box.top, along = clamp(((px - x0) * (x1 - x0) + (py - y0) * (y1 - y0)) / Math.max(1, (x1 - x0) ** 2 + (y1 - y0) ** 2), 0, reach);
+			return v.z < 1 ? Math.hypot(px - x0 - along * (x1 - x0), py - y0 - along * (y1 - y0)) : Infinity;
+		};
+		if (cityMix > 0.5 && near !== null) {
+			// A tap on the city's landmark or its beam plays the surprise again
+			const beam = beamFor(towns[near]), foot = beam?.at ? toVec(...beam.at) : towns[near].pos, stand = modelSpot(towns[near]), tall = landmarkSize(view.dist * KM * 1000);
+			if ((beam && missedBy((top) => city.project(foot, top * 600, w), 1e6) < 30)
+				|| (stand && missedBy((top) => city.project(toVec(...stand), top * tall, w)) < 45)) { opts.onEgg(near); return; }
+		} else {
+			// On the globe, a tap on a landmark goes there
+			const edge = Math.acos(Math.min(1, R / camera.position.length()));
+			let hit = -1, by = small ? 24 : 16;
+			towns.forEach((t, i) => {
+				if (!hasModel(t) || camera.position.angleTo(t.pos) > edge) return;
+				const miss = missedBy((top) => w.copy(landmarkTop(i, top)).project(camera));
+				if (miss < by) [hit, by] = [i, miss];
+			});
+			if (hit >= 0 && hit !== near) { takeOver(); visit(hit); return; }
 		}
 		ndc.set(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2);
 		ray.setFromCamera(ndc, camera);
@@ -408,11 +428,13 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		labelEls.get(-1 - i) ?? makeLabel(-1 - i, places[i].name, () => goTo(places[i].at, null, Math.min(view.dist, 0.014), view.bearing)),
 		true, places[i].badge);
 	let shown = new Set<number>();
+	const playAt = { x: 0, y: 0 };
 	let width = 1, height = 1;
 	const updateLabels = () => {
 		const camDist = camera.position.length();
 		const edge = Math.acos(Math.min(1, R / camDist));
 		const planet = view.dist > PLANET, inCity = cityMix > 0.5;
+		const taken: [number, number, number, number][] = [], stands: { i: number; x: number; y: number; tall: number; score: number }[] = [];
 		const picks: { i: number; x: number; y: number; score: number }[] = [];
 		const add = (i: number, score: number) => {
 			if (v.z > 1 || Math.abs(v.x) > 0.96 || Math.abs(v.y) > 0.94) return;
@@ -429,26 +451,67 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 			const lift = earth.townHeight[i] + 0.05 + Math.min(0.3, view.dist * 0.06);
 			if (camera.position.angleTo(t.pos) > edge + Math.acos(R / (R + lift)) * 0.6) return;
 			const away = pos.angleTo(t.pos) * R;
+			const model = hasModel(t);
+			if (model) { // the model stands in for the pin, with its name underneath
+				if (camera.position.angleTo(t.pos) > edge) return;
+				const foot = w.copy(landmarkTop(i, 0)).project(camera);
+				const x = (foot.x * 0.5 + 0.5) * width, y = (0.5 - foot.y * 0.5) * height;
+				const tall = y - (0.5 - landmarkTop(i, 1).project(camera).y * 0.5) * height;
+				if (Math.abs(foot.x) > 1 || Math.abs(foot.y) > 1) return;
+				taken.push([x - 13, y - Math.max(tall, 12), x + 13, y]);
+				if (!t.current) { stands.push({ i, x, y, tall: Math.max(tall, 12), score: (shown.has(i) ? -5 : 0) - t.places.length * 0.12 - (flight?.town === i ? 60 : 0) }); return; }
+			}
 			if (!planet && away > Math.max(30, view.dist * 2) && !t.current) return;
-			v.copy(t.pos).multiplyScalar(R + lift).project(camera);
+			if (model) landmarkTop(i, 1.1).project(camera); else v.copy(t.pos).multiplyScalar(R + lift).project(camera);
 			add(i, (planet ? -t.places.length * 0.12 : away) - t.rank * 4 - (t.current ? 200 : 0) - (shown.has(i) ? 5 : 0) - (flight?.town === i ? 60 : 0));
 		});
 		picks.sort((p1, p2) => p1.score - p2.score);
+		const free = (a: number, b: number, c: number, d: number, but?: number) => a > 2 && c < width - 2 && !taken.some((o, k) => k !== but && a < o[2] && c > o[0] && b < o[3] && d > o[1]);
+		const home = picks.find((p) => p.i >= 0 && towns[p.i].current);
+		if (home) taken.push([home.x - 55, home.y - 85, home.x + 55, home.y]);
+		// Every favorite's name goes wherever it fits: under the model, beside it or above
+		stands.sort((p1, p2) => p1.score - p2.score);
+		const named = stands.map((p) => {
+			const half = Math.min(130, towns[p.i].name.length * 7 + 6) / 2, up = p.y - p.tall / 2;
+			const spot = ([[p.x, p.y + 1], [p.x + half + 14, up - 8], [p.x - half - 14, up - 8], [p.x, p.y - p.tall - 17]] as const).find(([x, y]) => free(x - half, y, x + half, y + 16));
+			if (spot) taken.push([spot[0] - half, spot[1], spot[0] + half, spot[1] + 16]);
+			return { ...p, spot };
+		});
 		const kept: typeof picks = [];
-		const max = small ? 6 : planet ? 14 : 9;
+		const max = inCity || !planet ? (small ? 6 : 9) : small ? 2 : 5;
 		for (const p of picks) {
 			if (kept.length >= max) break;
+			if (p.i < 0 && opts.playButton.classList.contains("is-shown") && Math.hypot(p.x - playAt.x, p.y - playAt.y) < 60) continue;
 			if (p.i < 0 && kept.some((o) => places[-1 - o.i].name === places[-1 - p.i].name)) continue;
+			if (!inCity && p !== home && !free(p.x - 45, p.y - 58, p.x + 45, p.y)) continue;
 			if (kept.every((o) => Math.abs(o.x - p.x) > (small ? 92 : 120) || Math.abs(o.y - p.y) > 62)) kept.push(p);
 		}
-		const next = new Set(kept.map((k) => k.i));
+		const next = new Set([...kept, ...named].map((k) => k.i));
 		for (const i of shown) if (!next.has(i)) labelEls.get(i)!.classList.remove("is-shown");
 		for (const k of kept) {
 			const l = k.i < 0 ? placeLabel(-1 - k.i) : labelFor(k.i);
 			l.style.transform = `translate(${k.x.toFixed(1)}px, ${k.y.toFixed(1)}px) translate(-50%, -100%)`;
 			l.classList.add("is-shown");
+			l.classList.remove("is-model", "is-nameless");
+		}
+		for (const k of named) {
+			const l = labelFor(k.i), [x, y] = k.spot ?? [k.x, k.y - k.tall];
+			l.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, 0)`;
+			l.classList.add("is-shown", "is-model");
+			l.classList.toggle("is-nameless", !k.spot);
 		}
 		shown = next;
+		/* The play button */
+		let over = false;
+		if (inCity && near !== null) {
+			const best = VIEWS[towns[near].name], at = beamFor(towns[near])?.at ?? modelSpot(towns[near]) ?? (best && [best[0], best[1]] as const);
+			city.project(at ? toVec(at[0], at[1]) : towns[near].pos, landmarkSize(view.dist * KM * 1000) * 1.25, v);
+			const x = (v.x * 0.5 + 0.5) * width, y = (0.5 - v.y * 0.5) * height;
+			over = v.z < 1 && x > 30 && x < width - 30 && y > 30 && y < height - 30;
+			playAt.x = x; playAt.y = y;
+			if (over) opts.playButton.style.transform = `translate(${x.toFixed(1)}px, ${Math.max(y, 120).toFixed(1)}px) translate(-50%, -100%)`;
+		}
+		opts.playButton.classList.toggle("is-shown", over);
 	};
 
 	const resize = () => {

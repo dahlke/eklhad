@@ -5,7 +5,7 @@ import tripRoutes from "../../config/tripRoutes.json";
 import { buildTowns, buildTrips, type Town, type TripRoute } from "./planet";
 import { beamFor } from "./beams";
 import { standpoint, createGlobe, type GlobeEngine, type GlobeState } from "./engine";
-import { EasterEgg } from "./EasterEgg";
+import { EasterEgg, eggFor } from "./EasterEgg";
 import type { Place } from "../particleCanvas/skylineWorker";
 import "./Globe.css";
 
@@ -13,6 +13,7 @@ const STYLES = [["", "Classic"], ["surrealist", "Surrealist"]] as const;
 
 // Surrealist has its own copy of each poster and badge
 const styledUrl = (url: string, art: string) => (art ? url.replace(/\/(posters|badges)\/([^/]+)\.\w+$/, `/$1/styled/${art}/$2.jpg`) : url);
+const isPoster = (url: string) => (url.includes("/posters/") ? "globe-poster" : undefined); // a photo beside its stamp
 const toThumb = (url: string) => url.replace("/photos/", "/photos/thumbs/").replace("/posters/", "/posters/thumbs/");
 const fallBackTo = (url: string) => (e: React.SyntheticEvent<HTMLImageElement>) => {
 	if (e.currentTarget.src !== url) e.currentTarget.src = url;
@@ -40,6 +41,7 @@ function Globe({ art: pageArt, onArt, onPlace }: { art: string; onArt?: (art: st
 	const towns = useMemo(() => buildTowns(items ?? []), [items]);
 	const root = useRef<HTMLDivElement>(null);
 	const labels = useRef<HTMLDivElement>(null);
+	const playButton = useRef<HTMLButtonElement>(null);
 	const engine = useRef<GlobeEngine | null>(null);
 	const look = useRef({ art, dark: isDarkMode });
 	const [state, setState] = useState<GlobeState>(IDLE);
@@ -66,6 +68,7 @@ function Globe({ art: pageArt, onArt, onPlace }: { art: string; onArt?: (art: st
 		createGlobe(root.current, labels.current, {
 			towns, trips: buildTrips(tripRoutes as TripRoute[], towns), found: known, ...look.current,
 			onState: setState,
+			playButton: playButton.current!,
 			onEgg: (town) => setEgg({ town, n: performance.now() }),
 			onFound: () => { saveFound(towns, known); setFound(new Set(known)); },
 			badgeFor: (url) => styledUrl(url, look.current.art),
@@ -101,6 +104,16 @@ function Globe({ art: pageArt, onArt, onPlace }: { art: string; onArt?: (art: st
 		return () => window.clearTimeout(timer);
 	}, [here, towns, onPlace]);
 
+	// Arriving somewhere with a surprise sets it off, once its streets are showing
+	const arrived = state.target || !state.inCity ? null : state.near;
+	useEffect(() => {
+		if (arrived === null || !eggFor(towns[arrived].name)) return;
+		const timer = window.setTimeout(() => setEgg({ town: arrived, n: performance.now() }), 700);
+		return () => { window.clearTimeout(timer); setEgg(null); };
+	}, [arrived, towns]);
+
+	const face = arrived !== null ? eggFor(towns[arrived].name) : undefined;
+
 	const near = state.near !== null ? towns[state.near] : null;
 	const order = useMemo(() => towns.map((_, i) => i).sort((a, b) =>
 		Number(found.has(b)) - Number(found.has(a)) || towns[b].rank - towns[a].rank || towns[a].name.localeCompare(towns[b].name)), [towns, found]);
@@ -109,6 +122,10 @@ function Globe({ art: pageArt, onArt, onPlace }: { art: string; onArt?: (art: st
 		<div className="globe" data-look={art || "classic"}>
 			<div ref={root} className="globe-canvas" />
 			<div ref={labels} className="globe-labels" aria-hidden="true" />
+			<button ref={playButton} type="button" className="globe-play" aria-label={`Play ${arrived !== null ? towns[arrived].name : "the city"}'s surprise`} hidden={!face}
+				onClick={press(() => setEgg({ town: arrived!, n: performance.now() }))}>
+				{face}
+			</button>
 
 			{status !== "ready" && (
 				<p className="globe-status">{status === "loading" ? "Building the planet" : "This browser could not start the 3D view."}</p>
@@ -116,6 +133,7 @@ function Globe({ art: pageArt, onArt, onPlace }: { art: string; onArt?: (art: st
 
 			{status === "ready" && <>
 				{art === "surrealist" && <SoftClock />}
+				{egg && <EasterEgg key={egg.n} town={towns[egg.town].name} onDone={() => setEgg(null)} />}
 				<div className="globe-top" aria-live="polite">
 					{state.target && state.target.town !== null && (
 						<div className="globe-pill">{towns[state.target.town].name}<span>{state.target.km.toLocaleString()} km</span></div>
@@ -128,7 +146,6 @@ function Globe({ art: pageArt, onArt, onPlace }: { art: string; onArt?: (art: st
 					)}
 				</div>
 
-				{egg && <EasterEgg key={egg.n} town={towns[egg.town].name} onDone={() => setEgg(null)} />}
 				{near && !state.target && <TownCard key={state.near} town={near} art={art} onPhoto={setPhoto} />}
 
 				<div className="globe-tools" role="group" aria-label="View">
@@ -182,8 +199,10 @@ function Globe({ art: pageArt, onArt, onPlace }: { art: string; onArt?: (art: st
 			)}
 
 			{photo && createPortal(
-				<div className="globe-lightbox" role="dialog" aria-modal="true" aria-label="Stamp" onClick={() => setPhoto(null)}>
-					<img src={styledUrl(photo, art)} onError={fallBackTo(photo)} alt="" />
+				<div className="globe-lightbox" role="dialog" aria-modal="true" aria-label="Stamp" data-look={art || "classic"} onClick={() => setPhoto(null)}>
+					<div className={isPoster(photo)}>
+						<img src={styledUrl(photo, art)} onError={fallBackTo(photo)} alt="" />
+					</div>
 					<button type="button" autoFocus aria-label="Close">✕</button>
 				</div>,
 				document.body,
@@ -256,7 +275,7 @@ function TownCard({ town, art, onPhoto }: { town: Town; art: string; onPhoto: (u
 					{stamps.map((p) => {
 						const full = (p.posterurl || p.photourl)!;
 						return (
-							<button key={p.id} type="button" onClick={(e) => { e.currentTarget.blur(); onPhoto(full); }} title={p.city}>
+							<button key={p.id} type="button" className={isPoster(full)} onClick={(e) => { e.currentTarget.blur(); onPhoto(full); }} title={p.city}>
 								<img src={toThumb(styledUrl(full, art))} onError={fallBackTo(toThumb(full))} alt={p.city ?? ""} loading="lazy" draggable={false} />
 							</button>
 						);

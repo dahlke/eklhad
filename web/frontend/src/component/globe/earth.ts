@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { R, type Town } from "./planet";
 import { beamFor, createBeams } from "./beams";
+import { createModels, hasModel } from "./models";
 import type { Palette } from "./themes";
 import { airFrag, airVert, landFrag, landVert, markFrag, markVert } from "./earthShaders";
 
@@ -139,6 +140,10 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 	const ringMesh = new THREE.InstancedMesh(ringGeo, markMat, towns.length);
 	const beams = createBeams(towns, palette, 1.2), lit: number[] = [];
 	ringMesh.renderOrder = 2;
+	const models = createModels(towns, palette, u.uSunDir), modelTall = towns.map(() => 0), modelUp = towns.map((t) => t.pos.clone());
+	const front = new THREE.Vector3(), aside = new THREE.Vector3(), back = new THREE.Vector3();
+	// Close neighbors, like Florence and Venice, are drawn smaller so both can be seen
+	const spare = towns.map((t) => (hasModel(t) ? Math.min(...towns.filter((o) => o !== t && hasModel(o)).map((o) => o.pos.angleTo(t.pos))) * R * 1.4 : 0));
 	const ringColor = towns.map((t) => { const beam = beamFor(t); return beam ? new THREE.Color(beam.colors[0]) : palette.uniforms.uFound.value; });
 	const eastOf = towns.map((t) => new THREE.Vector3(0, 1, 0).cross(t.pos).normalize()), northOf = towns.map((t, i) => t.pos.clone().cross(eastOf[i]));
 	const townHeight = towns.map((t) => heightAt(t.pos));
@@ -181,7 +186,7 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 		return all ? sum / all : 0;
 	};
 
-	group.add(sky, land, ringMesh, beams.mesh);
+	group.add(sky, land, ringMesh, beams.mesh, models.group);
 	for (const o of [sky, land, ringMesh]) o.frustumCulled = false;
 
 	const UP = new THREE.Vector3(0, 1, 0);
@@ -190,7 +195,7 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 
 	return {
 		group, woodsAt, heightAt, size: u.uSize.value, env: env.texture, sunDir: u.uSunDir.value,
-		townHeight, lit,
+		townHeight, modelTall, modelUp, lit,
 		update(f: EarthFrame) {
 			const dt = Math.min(0.1, Math.max(0, f.time - last));
 			last = f.time;
@@ -206,7 +211,7 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 
 			// Hills shrink to nearly life size behind a city, to match it
 			u.uRelief.value = relief = RELIEF * palette.relief.value * THREE.MathUtils.lerp(1, 0.14, f.close);
-			ringMesh.visible = beams.mesh.visible = f.close < 0.5;
+			ringMesh.visible = beams.mesh.visible = models.group.visible = f.close < 0.5;
 
 			/* Rings sit under the camera and reach just past the horizon */
 			const c = f.camera.position, far = c.length();
@@ -228,6 +233,17 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 				// A beam shoots up when its town is found
 				lit[i] = lit[i] === undefined ? Number(known) : THREE.MathUtils.damp(lit[i], Number(known), 2.2, dt);
 				beams.place(i, tmp, t.pos, eastOf[i], northOf[i], (1.8 + t.rank * 0.3) * (1 + f.space * 6), lit[i], f.time);
+				if (!hasModel(t)) return;
+				// About as tall on screen from anywhere
+				const full = c.distanceTo(tmp) * THREE.MathUtils.lerp(0.065, 0.024, f.space);
+				modelTall[i] = THREE.MathUtils.clamp(spare[i], full * 0.65, full);
+				if (c.angleTo(t.pos) > u.uReach.value) models.hide(i); else {
+					// From space they stand up straight and face the camera, since a roof says little
+					modelUp[i].set(0, 1, 0).applyQuaternion(f.camera.quaternion).lerp(t.pos, 1 - 0.85 * f.space).normalize();
+					front.copy(northOf[i]).negate().lerp(slant.copy(c).sub(tmp).normalize(), f.space);
+					aside.crossVectors(modelUp[i], front).normalize();
+					models.place(i, tmp, modelUp[i], aside, back.crossVectors(modelUp[i], aside), modelTall[i], f.time);
+				}
 			});
 			ringMesh.instanceMatrix.needsUpdate = ringMesh.instanceColor!.needsUpdate = true;
 			beams.commit();
@@ -237,7 +253,7 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 			sharp.dispose();
 			for (const t of [base, height, water, night]) t.dispose();
 			env.dispose();
-			ringMesh.dispose(); beams.dispose();
+			ringMesh.dispose(); beams.dispose(); models.dispose();
 		},
 	};
 }

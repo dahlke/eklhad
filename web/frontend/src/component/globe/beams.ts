@@ -7,7 +7,7 @@ import type { Palette } from "./themes";
 
 interface Beam {
 	colors: string[]; // one ray each, side by side
-	way?: "twin" | "fan" | "sweep" | "aurora";
+	way?: "twin" | "fan" | "aurora";
 	at?: [number, number]; // where it stands in the city, if not at the town's own spot
 	what: string; // what it stands for, shown on the town's card
 }
@@ -21,7 +21,7 @@ const BEAMS: Record<string, Beam> = {
 	"Chicago": { colors: ["#41b6e6", "#e4002b", "#41b6e6"], at: [41.8789, -87.6359], what: "The city flag, from Willis Tower" },
 	"New York": { colors: ["#4f86ff", "#4f86ff"], way: "twin", at: [40.7115, -74.0134], what: "The Tribute in Light, over Lower Manhattan" },
 	"New Orleans": { colors: ["#6b2fa0", "#1f9d55", "#e0a919"], what: "Mardi Gras purple, green and gold" },
-	"Paris": { colors: ["#e39a12", "#f0b83c", "#f0b83c"], way: "sweep", at: [48.8584, 2.2945], what: "The Eiffel Tower's searchlights" },
+	"Paris": { colors: ["#e39a12"], at: [48.8584, 2.2945], what: "Eiffel Tower gold" },
 	"Reykjavík": { colors: ["#2fd08a", "#35c7b0", "#5b8def", "#9a62e0", "#2fd08a"], way: "aurora", what: "The northern lights" },
 	"Tokyo": { colors: ["#ff4b2b"], at: [35.6586, 139.7454], what: "Tokyo Tower orange" },
 	"Rio de Janeiro": { colors: ["#1f9d4d", "#f2c21e"], at: [-22.9519, -43.2105], what: "Brazil's green and yellow, from Christ the Redeemer" },
@@ -87,7 +87,6 @@ export function createBeams(towns: Town[], palette: Palette, widest: number) {
 				let lean = 0, turn = 0, shift = mid * 0.9, tall = 1;
 				if (way === "twin") shift = mid * 2.4;
 				if (way === "fan") { shift = 0; lean = Math.abs(mid) * 0.34 + 0.08 * Math.sin(t * 0.7 + j * 2); turn = (mid < 0 ? Math.PI : 0) + 0.5 * Math.sin(t * 0.3); }
-				if (way === "sweep") { shift = 0; if (j) { lean = 1.25; turn = t * 0.6 + j * Math.PI; tall = 0.8; } }
 				if (way === "aurora") { shift = mid * 1.3 + 0.5 * Math.sin(t * 0.5 + j); tall = 0.75 + 0.25 * Math.sin(t * 0.8 + j * 1.9); }
 				d.copy(up).multiplyScalar(Math.cos(lean)).addScaledVector(east, Math.sin(lean) * Math.cos(turn)).addScaledVector(north, Math.sin(lean) * Math.sin(turn));
 				at.toArray(base.array, k * 3);
