@@ -354,6 +354,7 @@
 	margin: 12px -16px -4px;
 	padding: 0 16px 4px;
 	overflow-x: auto;
+	overscroll-behavior-x: contain;
 	scrollbar-width: thin;
 	scrollbar-color: var(--line) transparent;
 
@@ -468,6 +469,68 @@
 	}
 }
 
+/* What happens when someone clicks a city's beam */
+.globe-egg {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+
+	i {
+		position: absolute;
+		left: var(--x);
+		font-size: var(--size);
+		font-style: normal;
+		line-height: 1;
+		white-space: nowrap;
+		animation: 3.4s linear var(--wait) both;
+	}
+	p {
+		position: absolute;
+		top: 24%;
+		left: 50%;
+		padding: 10px 22px;
+		border-radius: var(--corner);
+		border: 1px solid var(--line);
+		background: var(--panel);
+		font-family: "Playfair Display", Georgia, serif;
+		font-size: 1.5rem;
+		font-weight: 700;
+		text-align: center;
+		color: var(--title);
+		transform: translateX(-50%);
+		animation: globe-egg-line 7s ease both;
+	}
+	&.is-fall i {
+		top: -50px;
+		animation-name: globe-egg-fall;
+	}
+	&.is-rise i {
+		top: 100%;
+		animation-name: globe-egg-rise;
+		animation-timing-function: ease-out;
+	}
+	&.is-twinkle i {
+		top: var(--y);
+		animation: globe-egg-twinkle 0.9s ease-in-out var(--wait) 4 both;
+	}
+	&.is-cross i {
+		left: 0;
+		bottom: 26%;
+		font-size: 110px;
+		animation: globe-egg-cross 6s linear both;
+	}
+	&.is-fog i {
+		left: calc(var(--x) - 40%);
+		top: var(--y);
+		width: 80%;
+		height: 42%;
+		border-radius: 50%;
+		background: radial-gradient(closest-side, rgba(240, 243, 247, 0.95), rgba(240, 243, 247, 0));
+		animation: globe-egg-fog 7s ease-in-out both;
+	}
+}
+
 @container (max-width: 860px) {
 	.globe-top {
 		top: 68px;
@@ -501,9 +564,15 @@
 			max-width: 100px;
 		}
 	}
+	/* Fingers do all of this on a phone */
 	.globe-tools {
-		right: 12px;
-		top: 36%;
+		display: none;
+	}
+	/* A bigger target than the pin itself */
+	.globe-label::before {
+		content: "";
+		position: absolute;
+		inset: -10px;
 	}
 	.globe-clock {
 		top: 62px;
@@ -550,8 +619,12 @@
 
 @media (prefers-reduced-motion: reduce) {
 	.globe-card,
-	.globe-clock {
+	.globe-clock,
+	.globe-egg p {
 		animation: none;
+	}
+	.globe-egg i {
+		display: none;
 	}
 }
 
@@ -560,6 +633,34 @@
 		opacity: 0;
 		transform: translateY(18px) scale(0.96);
 	}
+}
+
+@keyframes globe-egg-line {
+	0%, 100% { opacity: 0; }
+	8%, 88% { opacity: 1; }
+}
+@keyframes globe-egg-fall {
+	to { transform: translateY(calc(100cqh + 100px)) rotate(var(--turn)); }
+}
+@keyframes globe-egg-rise {
+	70% { opacity: 1; }
+	100% { opacity: 0; transform: translateY(calc(-100cqh - 60px)); }
+}
+@keyframes globe-egg-twinkle {
+	0%, 100% { opacity: 0; transform: scale(0.3); }
+	50% { opacity: 1; transform: scale(1.2); }
+}
+@keyframes globe-egg-cross {
+	0% { transform: translateX(100cqw) translateY(0); }
+	25% { transform: translateX(68cqw) translateY(-14px); }
+	50% { transform: translateX(35cqw) translateY(0); }
+	75% { transform: translateX(5cqw) translateY(-14px); }
+	100% { transform: translateX(-280px) translateY(0); }
+}
+@keyframes globe-egg-fog {
+	0% { opacity: 0; transform: translateX(-60%); }
+	35%, 70% { opacity: 1; }
+	100% { opacity: 0; transform: translateX(45%); }
 }
 
 @keyframes globe-clock-sag {

@@ -4,7 +4,9 @@ import { useDarkMode, useLocations } from "../../contexts";
 import tripRoutes from "../../config/tripRoutes.json";
 import { buildTowns, buildTrips, type Town, type TripRoute } from "./planet";
 import { beamFor } from "./beams";
-import { createGlobe, type GlobeEngine, type GlobeState } from "./engine";
+import { standpoint, createGlobe, type GlobeEngine, type GlobeState } from "./engine";
+import { EasterEgg } from "./EasterEgg";
+import type { Place } from "../particleCanvas/skylineWorker";
 import "./Globe.css";
 
 const STYLES = [["", "Classic"], ["surrealist", "Surrealist"]] as const;
@@ -31,7 +33,7 @@ const saveFound = (towns: Town[], found: Set<number>) => {
 const IDLE: GlobeState = { near: null, target: null, planetView: false, touring: false, inCity: false, bearing: 0 };
 
 // The style menu shows only when onArt is given; the home page has its own
-function Globe({ art: pageArt, onArt }: { art: string; onArt?: (art: string) => void }) {
+function Globe({ art: pageArt, onArt, onPlace }: { art: string; onArt?: (art: string) => void; onPlace?: (place: Place | null) => void }) {
 	const art = pageArt === "surrealist" ? pageArt : "";
 	const { items } = useLocations();
 	const { isDarkMode } = useDarkMode();
@@ -45,6 +47,7 @@ function Globe({ art: pageArt, onArt }: { art: string; onArt?: (art: string) => 
 	const [found, setFound] = useState<Set<number>>(new Set());
 	const [passport, setPassport] = useState(false);
 	const [photo, setPhoto] = useState<string | null>(null);
+	const [egg, setEgg] = useState<{ town: number; n: number } | null>(null);
 
 	useEffect(() => {
 		look.current = { art, dark: isDarkMode };
@@ -63,6 +66,7 @@ function Globe({ art: pageArt, onArt }: { art: string; onArt?: (art: string) => 
 		createGlobe(root.current, labels.current, {
 			towns, trips: buildTrips(tripRoutes as TripRoute[], towns), found: known, ...look.current,
 			onState: setState,
+			onEgg: (town) => setEgg({ town, n: performance.now() }),
 			onFound: () => { saveFound(towns, known); setFound(new Set(known)); },
 			badgeFor: (url) => styledUrl(url, look.current.art),
 		}).then((made) => {
@@ -89,6 +93,14 @@ function Globe({ art: pageArt, onArt }: { art: string; onArt?: (art: string) => 
 	// Drop focus after a click so the arrow keys go back to the map
 	const press = (fn: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => { e.currentTarget.blur(); fn(); };
 
+	// Tell the page which town this is, once the view has settled on it
+	const here = state.target ? state.target.town : state.near;
+	useEffect(() => {
+		if (!onPlace) return;
+		const timer = window.setTimeout(() => onPlace(here !== null ? standpoint(towns[here]) : null), 400);
+		return () => window.clearTimeout(timer);
+	}, [here, towns, onPlace]);
+
 	const near = state.near !== null ? towns[state.near] : null;
 	const order = useMemo(() => towns.map((_, i) => i).sort((a, b) =>
 		Number(found.has(b)) - Number(found.has(a)) || towns[b].rank - towns[a].rank || towns[a].name.localeCompare(towns[b].name)), [towns, found]);
@@ -111,11 +123,12 @@ function Globe({ art: pageArt, onArt }: { art: string; onArt?: (art: string) => 
 					{!state.target && !near && (
 						<div className="globe-pill is-hint">
 							<span className="for-mouse">Drag to move, scroll to zoom, right-drag to turn and tilt</span>
-							<span className="for-touch">Drag to move, pinch to zoom, two fingers to turn and tilt</span>
+							<span className="for-touch">{state.planetView ? "Spin the globe, then tap a place" : "Drag to look around, pinch to zoom"}</span>
 						</div>
 					)}
 				</div>
 
+				{egg && <EasterEgg key={egg.n} town={towns[egg.town].name} onDone={() => setEgg(null)} />}
 				{near && !state.target && <TownCard key={state.near} town={near} art={art} onPhoto={setPhoto} />}
 
 				<div className="globe-tools" role="group" aria-label="View">
@@ -135,7 +148,7 @@ function Globe({ art: pageArt, onArt }: { art: string; onArt?: (art: string) => 
 
 				<nav className="globe-bar" aria-label="Globe controls">
 					<button type="button" onClick={press(() => setPassport(true))}>Passport <b>{found.size}/{towns.length}</b></button>
-					<button type="button" aria-pressed={state.planetView} onClick={press(() => engine.current?.setPlanetView(!state.planetView))}>Planet</button>
+					{!state.planetView && <button type="button" onClick={press(() => engine.current?.setPlanetView(true))}>Whole globe</button>}
 					<button type="button" aria-pressed={state.touring} onClick={press(() => engine.current?.setTour(!state.touring))}>Tour</button>
 					{onArt && <select aria-label="Style" value={art} onChange={(e) => { onArt(e.target.value); e.currentTarget.blur(); }}>
 						{STYLES.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
@@ -193,8 +206,35 @@ const Tilt = ({ up = false }: { up?: boolean }) => (
 	</svg>
 );
 
+// A mouse has no sideways wheel, so let it turn the photos with the plain one, or drag them.
+// Touch screens and trackpads already scroll by themselves.
+function dragToScroll(el: HTMLElement) {
+	let from: { x: number; left: number } | null = null, moved = false;
+	const onWheel = (e: WheelEvent) => {
+		if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+		e.preventDefault();
+		el.scrollLeft += e.deltaY * (e.deltaMode ? 30 : 1);
+	};
+	const onDown = (e: PointerEvent) => { if (e.pointerType === "mouse" && !e.button) { from = { x: e.clientX, left: el.scrollLeft }; moved = false; } };
+	const onMove = (e: PointerEvent) => {
+		if (!from) return;
+		if (Math.abs(e.clientX - from.x) > 5) moved = true;
+		if (moved) el.scrollLeft = from.left - (e.clientX - from.x);
+	};
+	const onUp = () => { from = null; };
+	const onClick = (e: MouseEvent) => { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }; // that was a drag, so open nothing
+	el.addEventListener("wheel", onWheel, { passive: false });
+	el.addEventListener("pointerdown", onDown);
+	el.addEventListener("click", onClick, true);
+	window.addEventListener("pointermove", onMove);
+	window.addEventListener("pointerup", onUp);
+	return () => { window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); };
+}
+
 function TownCard({ town, art, onPhoto }: { town: Town; art: string; onPhoto: (url: string) => void }) {
 	const stamps = town.places.filter((p) => p.posterurl || p.photourl);
+	const strip = useRef<HTMLDivElement>(null);
+	useEffect(() => (strip.current ? dragToScroll(strip.current) : undefined), []);
 	const others = town.places.length - 1, beam = beamFor(town);
 	return (
 		<section className="globe-card" aria-label={town.name}>
@@ -212,12 +252,12 @@ function TownCard({ town, art, onPhoto }: { town: Town; art: string; onPhoto: (u
 				</p>
 			)}
 			{stamps.length > 0 && (
-				<div className="globe-stamps">
+				<div className="globe-stamps" ref={strip}>
 					{stamps.map((p) => {
 						const full = (p.posterurl || p.photourl)!;
 						return (
 							<button key={p.id} type="button" onClick={(e) => { e.currentTarget.blur(); onPhoto(full); }} title={p.city}>
-								<img src={toThumb(styledUrl(full, art))} onError={fallBackTo(toThumb(full))} alt={p.city ?? ""} loading="lazy" />
+								<img src={toThumb(styledUrl(full, art))} onError={fallBackTo(toThumb(full))} alt={p.city ?? ""} loading="lazy" draggable={false} />
 							</button>
 						);
 					})}

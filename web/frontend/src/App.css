@@ -17,3 +17,10 @@
         background: none;
     }
 }
+
+/* Phones: the page is two screens, the profile and the globe, and never stops between them */
+@media (max-width: 767px) {
+    html:has(.profile-panel) {
+        scroll-snap-type: y mandatory;
+    }
+}

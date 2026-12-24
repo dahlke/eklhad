@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { R, KM, toVec, type Town, type Trip } from "./planet";
+import { R, KM, toLatLng, toVec, type Town, type Trip } from "./planet";
 import { beamFor } from "./beams";
 import { createPalette, themeFor } from "./themes";
 import { createEarth } from "./earth";
@@ -23,6 +23,7 @@ interface Options {
 	dark: boolean;
 	onState: (s: GlobeState) => void;
 	onFound: (town: number) => void;
+	onEgg: (town: number) => void; // someone clicked the town's beam up close
 	badgeFor: (url: string) => string; // the copy for the style in use
 }
 
@@ -40,6 +41,13 @@ const VIEWS: Record<string, [number, number, number, number, number]> = {
 	"Yosemite Valley": [37.735, -119.59, 5200, 1.28, 78],
 	"Grand Canyon National Park": [36.1, -112.1, 9000, 1.15, 60],
 };
+// Where to stand to see a town, and which way to look
+export const standpoint = (t: Town) => {
+	const best = VIEWS[t.name], at = beamFor(t)?.at ?? toLatLng(t.pos);
+	if (best) return { name: t.name, lat: best[0], lng: best[1], heading: best[4], wild: true };
+	const [lat, lng] = Array.isArray(at) ? at : [at.lat, at.lng];
+	return { name: t.name, lat, lng, heading: 20, wild: false };
+};
 const NEAR = 1.9; // units from a town that count as being there
 const REST = 20000; // milliseconds without input before drawing stops
 const OPENING = 16; // seconds to come down from space when the page opens
@@ -52,6 +60,7 @@ const damp = THREE.MathUtils.damp;
 export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: Options) {
 	const { towns, trips, found } = opts;
 	const small = Math.min(window.innerWidth, window.innerHeight) < 600;
+	const OUT = small && root.clientWidth < root.clientHeight ? 290 : 205; // far enough to fit the whole planet
 
 	const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
 	root.appendChild(renderer.domElement);
@@ -128,7 +137,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 	/* The camera looks at a spot on the ground. What the visitor asks for goes in `goal`, and
 	   the view eases toward it. */
 	const pos = towns.find((t) => t.current)?.pos.clone() ?? toVec(37.77, -122.42);
-	const view = { dist: 205, tilt: 0, bearing: 0 };
+	const view = { dist: OUT, tilt: 0, bearing: 0 };
 	const goal = { pos: pos.clone(), dist: view.dist, tilt: 1.05, bearing: 0 };
 	const heading = V(), north = V(), east = V();
 	const bearings = (at: THREE.Vector3) => {
@@ -208,7 +217,11 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 	/* Input */
 	const pointers = new Map<number, { x: number; y: number }>();
 	let downAt = { x: 0, y: 0, t: 0 }, dragged = false, turning = false, clickedAt = 0;
-	let grip: { d: number; angle: number; y: number } | null = null;
+	interface Grip { d: number; angle: number; x: number; y: number }
+	let grip: Grip | null = null, gripped: Grip | null = null; // two fingers: a moment ago, and when they landed
+	let act: "zoom" | "tilt" | null = null, twisting = false;
+	// A flick keeps the map gliding for a moment, in pixels a second
+	const glide = { x: 0, y: 0, at: 0 };
 	const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 	const surface = new THREE.Sphere(new THREE.Vector3(), R + 0.4);
 	const el = renderer.domElement;
@@ -229,14 +242,15 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		if (Math.abs(lat) > 1.45) { const f = Math.cos(1.45) / Math.hypot(goal.pos.x, goal.pos.z); goal.pos.set(goal.pos.x * f, Math.sin(1.45) * Math.sign(lat), goal.pos.z * f); }
 	};
 	const setPlanetView = (on: boolean) => {
-		if (on) goTo(pos, null, 205, 0);
+		if (on) goTo(pos, null, OUT, 0);
 		else goTo(pos, null, 0.6);
 		engaged = true; touring = false;
 	};
 	const onDown = (e: PointerEvent) => {
 		el.setPointerCapture(e.pointerId);
 		pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-		grip = null;
+		grip = gripped = null;
+		glide.x = glide.y = 0;
 		if (pointers.size === 1) {
 			downAt = { x: e.clientX, y: e.clientY, t: performance.now() };
 			dragged = false;
@@ -249,14 +263,24 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		const dx = e.clientX - p.x, dy = e.clientY - p.y;
 		p.x = e.clientX; p.y = e.clientY;
 		if (pointers.size === 2) {
-			// Pinch to zoom, twist to turn, drag both fingers up or down to tilt
+			// Pinch or slide to zoom and move, or drag both fingers up or down to tilt. The first clear
+			// movement decides which, so one never turns into the other, and a turn takes a real twist.
 			const [p1, p2] = [...pointers.values()];
-			const now = { d: Math.hypot(p1.x - p2.x, p1.y - p2.y), angle: Math.atan2(p2.y - p1.y, p2.x - p1.x), y: (p1.y + p2.y) / 2 };
-			if (grip) {
+			const now = { d: Math.hypot(p1.x - p2.x, p1.y - p2.y), angle: Math.atan2(p2.y - p1.y, p2.x - p1.x), x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+			const turned = (from: Grip) => { const t = now.angle - from.angle; return Math.abs(t) > Math.PI ? t - Math.sign(t) * 2 * Math.PI : t; };
+			if (!grip || !gripped) { grip = gripped = now; act = null; twisting = false; return; }
+			if (!act) {
+				const spread = Math.abs(now.d - gripped.d), up = Math.abs(now.y - gripped.y);
+				if (Math.max(spread, up, Math.abs(now.x - gripped.x)) < 12 && Math.abs(turned(gripped)) < 0.2) return;
+				act = up > spread * 1.5 && up > Math.abs(now.x - gripped.x) && view.dist < 6 ? "tilt" : "zoom";
+				grip = now;
+				return;
+			}
+			if (act === "tilt") rotateBy(0, -(now.y - grip.y) * 0.005);
+			else {
 				zoomBy(grip.d / Math.max(1, now.d));
-				let twist = now.angle - grip.angle;
-				if (Math.abs(twist) > Math.PI) twist -= Math.sign(twist) * 2 * Math.PI;
-				rotateBy(-twist, -(now.y - grip.y) * 0.005);
+				pan(now.x - grip.x, now.y - grip.y);
+				if (twisting) rotateBy(-turned(grip), 0); else twisting = Math.abs(turned(gripped)) > 0.25;
 			}
 			grip = now;
 			return;
@@ -264,13 +288,24 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		if (!dragged && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) <= 6) return;
 		if (pointers.size > 1) return;
 		dragged = true;
-		if (turning) rotateBy(dx * 0.006, -dy * 0.005); else pan(dx, dy);
+		if (turning) { rotateBy(dx * 0.006, -dy * 0.005); return; }
+		pan(dx, dy);
+		if (e.pointerType !== "touch") return;
+		const now = performance.now(), dt = clamp(now - glide.at, 4, 100);
+		glide.x += ((dx * 1000) / dt - glide.x) * 0.4; glide.y += ((dy * 1000) / dt - glide.y) * 0.4; glide.at = now;
 	};
 	const onUp = (e: PointerEvent) => {
 		if (!pointers.delete(e.pointerId)) return;
-		grip = null;
+		if (grip || performance.now() - glide.at > 60) glide.x = glide.y = 0; // held still before letting go
+		grip = gripped = null;
 		if (pointers.size || dragged || turning || e.type === "pointercancel" || performance.now() - downAt.t > 500) return;
 		const box = el.getBoundingClientRect();
+		if (cityMix > 0.5 && near !== null && beamFor(towns[near])) {
+			const at = beamFor(towns[near])!.at, foot = at ? toVec(...at) : towns[near].pos;
+			const [x0, y0, x1, y1] = [0, 600].flatMap((lift) => { city.project(foot, lift, v); return [(v.x * 0.5 + 0.5) * box.width, (0.5 - v.y * 0.5) * box.height]; });
+			const px = e.clientX - box.left, py = e.clientY - box.top, along = clamp(((px - x0) * (x1 - x0) + (py - y0) * (y1 - y0)) / Math.max(1, (x1 - x0) ** 2 + (y1 - y0) ** 2), 0, 1e6);
+			if (v.z < 1 && Math.hypot(px - x0 - along * (x1 - x0), py - y0 - along * (y1 - y0)) < 30) { opts.onEgg(near); return; }
+		}
 		ndc.set(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2);
 		ray.setFromCamera(ndc, camera);
 		if (view.dist > 3) {
@@ -292,7 +327,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 			return;
 		}
 		if (view.dist < 1) return;
-		let best = -1, bestAngle = clamp(view.dist * 0.035, 0.3, 5) / R;
+		let best = -1, bestAngle = clamp(view.dist * 0.035, 0.3, small ? 9 : 5) / R; // fingers are less exact
 		towns.forEach((t, i) => { const ang = t.pos.angleTo(v); if (ang < bestAngle) [best, bestAngle] = [i, ang]; });
 		if (best >= 0) { takeOver(); visit(best); }
 	};
@@ -443,6 +478,11 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 			if (turn || lean) rotateBy(turn * dt * 1.2, lean * dt * 0.8);
 			if (closer) zoomBy(Math.exp(closer * dt * 1.6));
 		}
+		if (flight) glide.x = glide.y = 0;
+		if (!pointers.size && Math.hypot(glide.x, glide.y) > 20) {
+			pan(glide.x * dt, glide.y * dt);
+			glide.x *= Math.exp(-3.2 * dt); glide.y *= Math.exp(-3.2 * dt);
+		}
 		if (flight) {
 			flight.t = Math.min(1, flight.t + dt / flight.secs);
 			const t = flight.t, e = t * t * t * (t * (t * 6 - 15) + 10), over = THREE.MathUtils.smootherstep(t, 0.12, 0.88);
@@ -504,7 +544,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		if (flight || touring || pointers.size) touch();
 		if (untouched > DRIFT) {
 			touch();
-			if (!isPlanet() && !document.querySelector("[role=dialog]")) goTo(pos, null, 205, 0, OPENING);
+			if (!isPlanet() && !document.querySelector("[role=dialog]")) goTo(pos, null, OUT, 0, OPENING);
 		}
 		if (now > awake || now - scrolled < 200) return; // hold still while the page scrolls, too
 		const dt = clamp((now - last) / 1000, 0, 0.05);
@@ -554,7 +594,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		renderer.setRenderTarget(null);
 		renderer.render(canvasScene, camera);
 	};
-	visit(start, OPENING); // open on the whole planet, then drop in at home
+	if (!small) visit(start, OPENING); // open on the whole planet, then drop in at home. Phones stay out, with a globe to spin
 	last = performance.now();
 	raf = requestAnimationFrame(tick);
 

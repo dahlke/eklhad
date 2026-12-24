@@ -8,6 +8,7 @@ import "./art.css";
 import { useGravatar } from "./contexts";
 import { DarkModeToggle } from "./component/darkModeToggle/DarkModeToggle";
 import { ParticleCanvas } from "./component/particleCanvas/ParticleCanvas";
+import type { Place } from "./component/particleCanvas/skylineWorker";
 
 const socialLinks = [
     { name: "GitHub",    href: "https://www.github.com/dahlke",              external: true },
@@ -99,10 +100,11 @@ function Home({ openingStyle }: { openingStyle: string }) {
     const [style, setStyle] = useState(openingStyle);
     useStyle(style);
 
+    const [place, setPlace] = useState<Place | null>(null); // where the globe is looking
     const gravatar = useGravatar();
     const [showScrollTop, setShowScrollTop] = useState(false);
     const profileRef = useRef<HTMLDivElement>(null);
-    const hintRef = useRef<HTMLDivElement>(null);
+    const hintRef = useRef<HTMLButtonElement>(null);
 
     // Fade is written straight to the DOM once per frame. Setting React state on
     // every scroll event re-rendered the whole page, map included, and made the
@@ -116,7 +118,10 @@ function Home({ openingStyle }: { openingStyle: string }) {
             const raw = (window.scrollY - vh * 0.15) / (vh * 0.45);
             const opacity = desktop ? "1" : String(1 - Math.max(0, Math.min(raw, 1)));
             if (profileRef.current) profileRef.current.style.opacity = opacity;
-            if (hintRef.current) hintRef.current.style.opacity = opacity;
+            if (hintRef.current) {
+                hintRef.current.style.opacity = opacity;
+                hintRef.current.style.visibility = opacity === "0" ? "hidden" : ""; // so it never covers the globe's buttons
+            }
             setShowScrollTop(!desktop && window.scrollY > vh * 0.6);
         };
         const onScroll = () => { if (!frame) frame = requestAnimationFrame(update); };
@@ -136,9 +141,9 @@ function Home({ openingStyle }: { openingStyle: string }) {
             {/* Profile panel — overlays the fixed map on mobile via z-10 */}
             <div
                 ref={profileRef}
-                className="profile-panel relative min-h-screen md:w-2/5 md:min-h-screen flex flex-col justify-center px-10 md:px-16 py-20 profile-mobile-bg md:bg-off-white md:dark:bg-dark-bg z-10"
+                className="profile-panel snap-start relative min-h-screen md:w-2/5 md:min-h-screen flex flex-col justify-center px-10 md:px-16 py-20 profile-mobile-bg md:bg-off-white md:dark:bg-dark-bg z-10"
             >
-                <ParticleCanvas style={style} onStyle={setStyle} />
+                <ParticleCanvas style={style} onStyle={setStyle} place={place} />
                 <div className="relative z-10 flex flex-col">
                 <img
                     className="w-16 h-16 rounded-full mb-10 animate-fade-up"
@@ -178,28 +183,30 @@ function Home({ openingStyle }: { openingStyle: string }) {
                     ))}
                 </div>
 
-                {/* Scroll hint — mobile only, pinned to the first viewport, hidden on scroll */}
-                <div
+                {/* The way to the globe — mobile only, pinned to the first viewport, hidden on scroll */}
+                <button
                     ref={hintRef}
-                    className="md:hidden fixed bottom-4 left-0 right-0 flex flex-col items-center gap-2 pointer-events-none animate-bounce"
+                    onClick={() => window.scrollTo({ top: window.innerHeight, behavior: "smooth" })}
+                    className="md:hidden fixed bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2 whitespace-nowrap rounded-full border border-chicago-flag-blue/40 bg-white/70 dark:bg-dark-surface/80 px-5 py-3 text-sm font-medium text-chicago-flag-blue dark:text-slate-200"
                 >
-                    <span className="text-2xl">🌍</span>
+                    <span className="text-xl leading-none">🌍</span>
+                    See where I&apos;ve been
                     <svg className="w-4 h-4 text-chicago-flag-blue/60 dark:text-white/40" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M3 6l5 5 5-5"/>
                     </svg>
-                </div>
+                </button>
                 </div>
             </div>
 
             {/* Map — fixed full-screen behind profile on mobile, sticky column on desktop */}
             <div className="fixed inset-0 z-0 md:inset-auto md:w-3/5 md:sticky md:top-0 md:h-screen">
                 <Suspense fallback={mapFallback}>
-                    <Globe art={style} />
+                    <Globe art={style} onPlace={setPlace} />
                 </Suspense>
             </div>
 
             {/* Mobile-only spacer — gives the map section its scroll height */}
-            <div className="h-screen md:hidden" />
+            <div className="h-screen md:hidden snap-start" />
 
             {showScrollTop && (
                 <button

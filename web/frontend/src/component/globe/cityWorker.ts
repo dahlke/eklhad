@@ -2,7 +2,8 @@
    buildings and tree positions. Data: OpenStreetMap by way of OpenFreeMap, and Mapzen terrain. */
 import { ShapeUtils, Vector2 } from "three";
 import { treeline } from "./planet";
-import { area2, readTile, type Feature } from "./mvt";
+import { area2, type Feature } from "./mvt";
+import { mapTile, terrain } from "./tiles";
 
 export interface TileRequest { key: string; z: number; x: number; y: number; px: number; detail: boolean; trees: number; woods: number[] /* how wooded each corner is */ }
 export interface BuiltTile {
@@ -23,8 +24,6 @@ export interface BuiltTile {
 
 const post = self as unknown as { postMessage(m: BuiltTile, t: Transferable[]): void };
 const GRID = 41;
-let source: Promise<string> | null = null;
-const template = () => source ??= fetch("https://tiles.openfreemap.org/planet").then((r) => r.json()).then((j) => j.tiles[0] as string).catch((e) => { source = null; throw e; });
 
 /* Ground colors */
 const BARE = "#aaa598", WATER = "#245a78", WOOD = "#4a5a3a", GRASS = "#76835a", ASPHALT = "#5f5c64", WALK = "#bdb8ad";
@@ -39,35 +38,13 @@ const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 
 const WALL_RGB = WALLS.map(rgb);
 const hash = (a: number, b: number) => { const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return s - Math.floor(s); };
 
-const cache = new Map<string, Promise<Float32Array>>();
-function terrain(z: number, x: number, y: number) {
-	const key = `${z}/${x}/${y}`;
-	let t = cache.get(key);
-	if (!t) {
-		t = (async () => {
-			const blob = await (await fetch(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${key}.png`)).blob();
-			const bmp = await createImageBitmap(blob, { colorSpaceConversion: "none", premultiplyAlpha: "none" });
-			const ctx = new OffscreenCanvas(256, 256).getContext("2d", { willReadFrequently: true })!;
-			ctx.drawImage(bmp, 0, 0);
-			bmp.close();
-			const d = ctx.getImageData(0, 0, 256, 256).data, out = new Float32Array(65536);
-			for (let i = 0; i < out.length; i++) out[i] = Math.max(0, d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768);
-			return out;
-		})().catch(() => new Float32Array(65536)); // flat ground beats no city
-		cache.set(key, t);
-		if (cache.size > 24) cache.delete(cache.keys().next().value!);
-	}
-	return t;
-}
-
 async function build(r: TileRequest): Promise<[BuiltTile, Transferable[]]> {
 	const near = r.z >= 14, up = near ? 2 : 0;
 	const n = 2 ** r.z;
 	const lat = Math.atan(Math.sinh(Math.PI * (1 - (2 * (r.y + 0.5)) / n)));
 	const span = (40075016.7 / n) * Math.cos(lat);
 	const [tile, ele] = await Promise.all([
-		template().then((t) => fetch(t.replace("{z}", `${r.z}`).replace("{x}", `${r.x}`).replace("{y}", `${r.y}`)))
-			.then(async (res) => (res.ok ? readTile(new Uint8Array(await res.arrayBuffer())) : {})),
+		mapTile(r.z, r.x, r.y),
 		terrain(r.z - up, r.x >> up, r.y >> up),
 	]);
 
