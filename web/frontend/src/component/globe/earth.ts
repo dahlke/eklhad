@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { R, type Town } from "./planet";
-import { airFrag, airVert, cityFrag, cityVert, cloudFrag, cloudVert, landFrag, landVert, markFrag, markVert } from "./earthShaders";
-import { makeUfo } from "./ufo";
+import type { Palette } from "./themes";
+import { airFrag, airVert, landFrag, landVert, markFrag, markVert } from "./earthShaders";
 
 const ROOT = "/static/globe/earth/";
 const RELIEF = 1.55; // units for 8,848 m, about eleven times life
@@ -20,46 +20,7 @@ const CLOSE = new Set((
 	"62-24 63-22 63-23"
 ).split(" "));
 
-// Tiling 3D noise. Red is billowy and broad, green is fine, and all three wobble normals.
-function noiseVolume() {
-	const S = 64;
-	const data = new Uint8Array(S ** 3 * 4);
-	let seed = 7;
-	const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-	const worley = (cells: number) => {
-		const pts = new Float32Array(cells ** 3 * 3).map(rnd);
-		const w = S / cells;
-		return (x: number, y: number, z: number) => {
-			const px = x / w, py = y / w, pz = z / w;
-			const cx = Math.floor(px), cy = Math.floor(py), cz = Math.floor(pz);
-			let best = 9;
-			for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) {
-				const o = (((cx + i + cells) % cells) * cells + ((cy + j + cells) % cells)) * cells + ((cz + k + cells) % cells);
-				const dx = cx + i + pts[o * 3] - px, dy = cy + j + pts[o * 3 + 1] - py, dz = cz + k + pts[o * 3 + 2] - pz;
-				const d = dx * dx + dy * dy + dz * dz;
-				if (d < best) best = d;
-			}
-			return 1 - Math.min(1, Math.sqrt(best));
-		};
-	};
-	const a = worley(4), b = worley(8), c = worley(16);
-	for (let z = 0, o = 0; z < S; z++) for (let y = 0; y < S; y++) for (let x = 0; x < S; x++, o += 4) {
-		const lo = a(x, y, z), mid = b(x, y, z), hi = c(x, y, z);
-		data[o] = 255 * (lo * 0.6 + mid * 0.28 + hi * 0.12);
-		data[o + 1] = 255 * (mid * 0.45 + hi * 0.55);
-		data[o + 2] = 255 * (lo * 0.3 + hi * 0.7);
-		data[o + 3] = 255;
-	}
-	const tex = new THREE.Data3DTexture(data, S, S, S);
-	tex.minFilter = THREE.LinearMipmapLinearFilter;
-	tex.magFilter = THREE.LinearFilter;
-	tex.wrapS = tex.wrapT = tex.wrapR = THREE.RepeatWrapping;
-	tex.generateMipmaps = true;
-	tex.needsUpdate = true;
-	return tex;
-}
-
-// A 4x4 window of tiles around the saucer, in one texture that wraps. Each slot holds a
+// A 4x4 window of tiles around the spot in view, in one texture that wraps. Each slot holds a
 // tile's id and how far it has faded in.
 function tileWindow(renderer: THREE.WebGLRenderer, name: string, cols: number, rows: number, px: number, has: (x: number, y: number) => boolean) {
 	const texture = new THREE.DataTexture(null, px * WINDOW, px * WINDOW);
@@ -106,16 +67,13 @@ function tileWindow(renderer: THREE.WebGLRenderer, name: string, cols: number, r
 export interface EarthFrame {
 	camera: THREE.PerspectiveCamera;
 	time: number;
-	space: number; // 0 beside the plane, 1 in planet view
-	night: number;
+	space: number; // 0 near the ground, 1 in planet view
 	pos: THREE.Vector3;
-	orbit: THREE.Vector3;
-	plane: THREE.Vector3;
-	planeScale: number;
+	close: number; // how much of a real city is showing
 	found: Set<number>;
 }
 
-export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], small: boolean) {
+export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], small: boolean, palette: Palette) {
 	const loader = new THREE.TextureLoader();
 	const load = async (name: string, srgb = false) => {
 		const t = await loader.loadAsync(`${ROOT}${name}.webp`);
@@ -124,20 +82,21 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 		if (srgb) t.colorSpace = THREE.SRGBColorSpace;
 		return t;
 	};
-	const [base, height, water, night, clouds] = await Promise.all([load("base", true), load("height"), load("water"), load("night"), load("clouds")]);
+	const [base, height, water, night] = await Promise.all([load("base", true), load("height"), load("water"), load("night")]);
 
-	// The same elevation on this side, for the plane's altitude and the markers
+	// The same elevation on this side, for the camera and the markers
 	const hc = document.createElement("canvas");
 	hc.width = 2048; hc.height = 1024;
 	const hx = hc.getContext("2d", { willReadFrequently: true })!;
 	hx.drawImage(height.image as CanvasImageSource, 0, 0, 2048, 1024);
 	const hd = hx.getImageData(0, 0, 2048, 1024).data;
 	const sample = (x: number, y: number) => hd[(Math.max(0, Math.min(1023, y)) * 2048 + ((x + 2048) % 2048)) * 4] / 255;
+	let relief = RELIEF;
 	const heightAt = (d: THREE.Vector3) => {
 		const x = (Math.atan2(-d.z, d.x) / (2 * Math.PI) + 0.5) * 2048 - 0.5, y = (0.5 - Math.asin(THREE.MathUtils.clamp(d.y, -1, 1)) / Math.PI) * 1024 - 0.5;
 		const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
 		const h = (sample(x0, y0) * (1 - fx) + sample(x0 + 1, y0) * fx) * (1 - fy) + (sample(x0, y0 + 1) * (1 - fx) + sample(x0 + 1, y0 + 1) * fx) * fy;
-		return h * h * RELIEF;
+		return h * h * relief;
 	};
 
 	const px = small ? 675 : 1350;
@@ -145,11 +104,11 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 	const sharp = tileWindow(renderer, "close", 64, 32, px, (x, y) => CLOSE.has(`${x}-${y}`));
 
 	const u = {
-		uBase: { value: base }, uHeight: { value: height }, uWater: { value: water }, uNight: { value: night }, uClouds: { value: clouds },
-		uDetail: { value: middle.texture }, uSlots: { value: middle.slots }, uClose: { value: sharp.texture }, uCloseSlots: { value: sharp.slots }, uNoise: { value: noiseVolume() },
-		uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uTime: { value: 0 }, uSpace: { value: 0 }, uAirHeight: { value: 1.15 }, uRelief: { value: RELIEF },
+		...palette.uniforms, uSway: palette.uSway, uNightly: palette.uNightly, uSize: { value: new THREE.Vector2(1, 1) },
+		uBase: { value: base }, uHeight: { value: height }, uWaterMap: { value: water }, uNight: { value: night },
+		uDetail: { value: middle.texture }, uSlots: { value: middle.slots }, uClose: { value: sharp.texture }, uCloseSlots: { value: sharp.slots },
+		uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uTime: { value: 0 }, uSpace: { value: 0 }, uRelief: { value: RELIEF },
 		uCenter: { value: new THREE.Vector3() }, uEast: { value: new THREE.Vector3() }, uNorth: { value: new THREE.Vector3() }, uReach: { value: 1 },
-		uPlane: { value: new THREE.Vector3() }, uPlaneSize: { value: 1 },
 	};
 	const group = new THREE.Group();
 
@@ -172,73 +131,30 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 	}));
 	sky.renderOrder = 0.5; // after the ground
 
-	const cloudMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(102.45, 40), new THREE.ShaderMaterial({
-		vertexShader: cloudVert, fragmentShader: cloudFrag, uniforms: u, defines: { STEPS: small ? 8 : 14 },
-		transparent: true, premultipliedAlpha: true, depthWrite: false,
-		blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-	}));
-	cloudMesh.renderOrder = 1;
-
-	/* Cities: more and taller blocks where there is more to see, and none in the water */
-	const wc = document.createElement("canvas");
-	wc.width = 4096; wc.height = 2048;
-	const wx = wc.getContext("2d", { willReadFrequently: true })!;
-	wx.drawImage(water.image as CanvasImageSource, 0, 0, 4096, 2048);
-	const wd = wx.getImageData(0, 0, 4096, 2048).data;
-	const wet = (d: THREE.Vector3) => {
-		const x = Math.floor((Math.atan2(-d.z, d.x) / (2 * Math.PI) + 0.5) * 4096) % 4096, y = Math.min(2047, Math.floor((0.5 - Math.asin(d.y) / Math.PI) * 2048));
-		return wd[(y * 4096 + x) * 4] > 110;
-	};
-	let seed = 11;
-	const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-	const blocks: THREE.Matrix4[] = [];
-	const at = new THREE.Vector3(), side = new THREE.Vector3(), front = new THREE.Vector3(), turn = new THREE.Quaternion();
-	for (const t of towns) {
-		const spread = 0.10 + t.rank * 0.055, want = 12 + t.rank * 34 + Math.min(40, t.places.length);
-		side.crossVectors(new THREE.Vector3(0, 1, 0), t.pos).normalize();
-		front.crossVectors(t.pos, side);
-		const stand = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), t.pos);
-		for (let i = 0; i < want; i++) {
-			const r = Math.pow(rnd(), 0.75), a = rnd() * Math.PI * 2;
-			// Snapped to a street grid
-			const x = Math.round((Math.cos(a) * r * spread) / 0.026) * 0.026, y = Math.round((Math.sin(a) * r * spread) / 0.026) * 0.026;
-			at.copy(t.pos).multiplyScalar(R).addScaledVector(side, x).addScaledVector(front, y).normalize();
-			if (wet(at)) continue;
-			const tall = (0.014 + (0.03 + t.rank * 0.05) * Math.pow(1 - r, 2) * (0.35 + rnd())) * 1.2;
-			const wide = 0.012 + rnd() * 0.009;
-			blocks.push(new THREE.Matrix4().compose(at.multiplyScalar(R + heightAt(at) - 0.01), turn.copy(stand), new THREE.Vector3(wide, tall + 0.01, 0.012 + rnd() * 0.009)));
-		}
-	}
-	const blockGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-	blockGeo.setAttribute("aSeed", new THREE.InstancedBufferAttribute(new Float32Array(blocks.length).map(rnd), 1));
-	const city = new THREE.InstancedMesh(blockGeo, new THREE.ShaderMaterial({ vertexShader: cityVert, fragmentShader: cityFrag, uniforms: u }), blocks.length);
-	blocks.forEach((b, i) => city.setMatrixAt(i, b));
-
-	/* Home: a tall blue and red light over the town Neil lives in */
+	/* Home: a tall red line over the town Neil lives in */
 	const homeAt = towns.findIndex((t) => t.current);
 	const homeMat = new THREE.ShaderMaterial({
-		transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, uniforms: { uTime: u.uTime },
+		transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uUnfound: palette.uniforms.uUnfound },
 		vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-		fragmentShader: "uniform float uTime; varying vec2 vUv; void main() { float rise = 0.6 + 0.4 * sin(vUv.y * 40.0 - uTime * 4.0); gl_FragColor = vec4(mix(vec3(3.4, 0.25, 0.2), vec3(0.4, 1.3, 3.0), smoothstep(0.1, 0.7, vUv.y)) * pow(1.0 - vUv.y, 1.3) * rise * 0.8, 0.0); }",
+		fragmentShader: "uniform vec3 uUnfound; varying vec2 vUv; void main() { gl_FragColor = vec4(uUnfound, pow(1.0 - vUv.y, 1.3) * 0.75); }",
 	});
 	const homeBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 1, 20, 1, true).translate(0, 0.5, 0), homeMat);
 	homeBeam.visible = homeAt >= 0;
 	homeBeam.renderOrder = 2;
 
-	/* Town markers: a soft ring on the ground under a thin beam. Gold until found. */
+	/* Town markers: a soft ring on the ground under a thin beam. Red until found, then blue. */
 	const ringGeo = new THREE.RingGeometry(0.185, 0.21, 64).rotateX(-Math.PI / 2);
 	const beamGeo = new THREE.CylinderGeometry(0.012, 0.022, 1, 8, 1, true).translate(0, 0.5, 0);
 	ringGeo.setAttribute("aFade", new THREE.BufferAttribute(new Float32Array(ringGeo.attributes.position.count).fill(0.9), 1));
 	const bp = beamGeo.attributes.position as THREE.BufferAttribute;
 	beamGeo.setAttribute("aFade", new THREE.BufferAttribute(new Float32Array(bp.count).map((_, i) => (bp.getY(i) > 0.5 ? 0 : 0.75)), 1));
-	const markMat = new THREE.ShaderMaterial({ vertexShader: markVert, fragmentShader: markFrag, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
+	const markMat = new THREE.ShaderMaterial({ vertexShader: markVert, fragmentShader: markFrag, transparent: true, depthWrite: false, side: THREE.DoubleSide });
 	const ringMesh = new THREE.InstancedMesh(ringGeo, markMat, towns.length), beamMesh = new THREE.InstancedMesh(beamGeo, markMat, towns.length);
 	ringMesh.renderOrder = beamMesh.renderOrder = 2;
 	const townHeight = towns.map((t) => heightAt(t.pos));
 	const upright = towns.map((t) => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), t.pos));
 
-	/* Light for the saucer: the same sun, sky above, ground below, and a sky to reflect */
-	const sun = new THREE.DirectionalLight("#ffffff", 3), bounce = new THREE.HemisphereLight("#9ec4f0", "#5b5a4a", 0.7);
+	/* A sky for glass and water in the cities to reflect */
 	const room = new THREE.Scene();
 	const dome = new THREE.SphereGeometry(10, 24, 16), shade: number[] = [];
 	const dp = dome.attributes.position as THREE.BufferAttribute;
@@ -256,39 +172,50 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 	const env = pmrem.fromScene(room, 0.02);
 	pmrem.dispose(); dome.dispose(); domeMat.dispose();
 
-	const saucer = makeUfo();
-	group.add(sky, land, city, homeBeam, cloudMesh, ringMesh, beamMesh, sun, sun.target, bounce);
+	// The ground's own color near a spot, brightened to suit a city block
+	const cc = document.createElement("canvas");
+	cc.width = 512; cc.height = 256;
+	const cx = cc.getContext("2d", { willReadFrequently: true })!;
+	cx.drawImage(base.image as CanvasImageSource, 0, 0, 512, 256);
+	const colorAt = (d: THREE.Vector3) => {
+		const [r, g, b] = cx.getImageData(Math.floor((Math.atan2(-d.z, d.x) / (2 * Math.PI) + 0.5) * 512) % 512, Math.min(255, Math.floor((0.5 - Math.asin(d.y) / Math.PI) * 256)), 1, 1).data;
+		const lift = 150 / Math.max(20, (r + g + b) / 3), paved = [172, 167, 156];
+		// A pixel of sea says nothing about the land beside it
+		const mix = b > r * 1.15 ? 0 : 0.45;
+		return `rgb(${[r, g, b].map((c, i) => Math.round(Math.min(235, c * lift) * mix + paved[i] * (1 - mix))).join()})`;
+	};
+
+	group.add(sky, land, homeBeam, ringMesh, beamMesh);
 	if (homeAt >= 0) { homeBeam.position.copy(towns[homeAt].pos).multiplyScalar(R + townHeight[homeAt]); homeBeam.quaternion.copy(upright[homeAt]); }
-	for (const o of [sky, land, city, homeBeam, cloudMesh, ringMesh, beamMesh]) o.frustumCulled = false;
-	sun.target.position.set(0, 0, 0);
+	for (const o of [sky, land, homeBeam, ringMesh, beamMesh]) o.frustumCulled = false;
 
 	const UP = new THREE.Vector3(0, 1, 0);
 	const overhead = new THREE.Vector3(), east = new THREE.Vector3(), slant = new THREE.Vector3(), tmp = new THREE.Vector3(), size = new THREE.Vector3(), m = new THREE.Matrix4();
-	const gold = new THREE.Color(3.2, 1.9, 0.45), blue = new THREE.Color(0.6, 1.5, 2.6);
+	const { uFound: { value: blue }, uUnfound: { value: red } } = palette.uniforms;
 	let windowTimer = 0, last = 0;
 
 	return {
-		group, ufo: saucer.ufo, heightAt, env: env.texture, sunDir: u.uSunDir.value,
+		group, colorAt, heightAt, size: u.uSize.value, env: env.texture, sunDir: u.uSunDir.value,
 		townHeight,
 		update(f: EarthFrame) {
 			const dt = Math.min(0.1, Math.max(0, f.time - last));
 			last = f.time;
 			u.uTime.value = f.time;
 			u.uSpace.value = f.space;
-			u.uAirHeight.value = THREE.MathUtils.lerp(1.15, 0.36, f.space);
 
-			/* The sun keeps its place in the local sky: mid-afternoon by day, just set by night */
-			overhead.copy(f.pos).lerp(f.orbit, f.space).normalize();
+			/* The sun keeps its place in the local sky, mid-afternoon. Night only changes the colors. */
+			overhead.copy(f.pos);
 			east.crossVectors(UP, overhead).normalize();
 			slant.copy(east).multiplyScalar(-0.75).addScaledVector(tmp.crossVectors(overhead, east), THREE.MathUtils.clamp(-overhead.y * 4, -1, 1) * 0.65).normalize();
-			const angle = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.95, 0.8, f.space), THREE.MathUtils.lerp(1.74, 2.15, f.space), f.night);
-			u.uSunDir.value.copy(overhead).multiplyScalar(Math.cos(angle)).addScaledVector(slant, Math.sin(angle)).normalize();
+		const angle = THREE.MathUtils.lerp(0.95, 0.8, f.space);
+		u.uSunDir.value.copy(overhead).multiplyScalar(Math.cos(angle)).addScaledVector(slant, Math.sin(angle)).normalize();
 
 			const wideAs = 1 + f.space * 7;
 			homeBeam.scale.set(wideAs, 4 + f.space * 10, wideAs);
-			city.visible = f.space < 0.4;
-			// From under the clouds, only the far side of their shell is in view
-			cloudMesh.material.side = f.camera.position.length() < 102.45 ? THREE.BackSide : THREE.FrontSide;
+			// Hills shrink to nearly life size behind a city, to match it
+			u.uRelief.value = relief = RELIEF * palette.relief.value * THREE.MathUtils.lerp(1, 0.14, f.close);
+			homeBeam.visible = homeAt >= 0 && f.close < 0.5;
+			ringMesh.visible = beamMesh.visible = f.close < 0.5;
 
 			/* Rings sit under the camera and reach just past the horizon */
 			const c = f.camera.position, far = c.length();
@@ -296,17 +223,6 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 			u.uEast.value.crossVectors(UP, u.uCenter.value).normalize();
 			u.uNorth.value.crossVectors(u.uCenter.value, u.uEast.value);
 			u.uReach.value = Math.acos(Math.min(1, R / far)) + 0.17;
-
-			u.uPlane.value.copy(f.plane);
-			u.uPlaneSize.value = f.planeScale;
-
-			const day = THREE.MathUtils.smoothstep(f.pos.dot(u.uSunDir.value), -0.12, 0.25);
-			sun.position.copy(u.uSunDir.value).multiplyScalar(50);
-			sun.intensity = 1.55 * day;
-			sun.color.setRGB(1, 0.95, 0.88);
-			bounce.position.copy(f.pos);
-			bounce.intensity = 0.08 + 0.3 * day;
-			saucer.update(f.time);
 
 			windowTimer -= dt;
 			if (windowTimer <= 0) { windowTimer = 0.3; middle.move(f.pos); sharp.move(f.pos); }
@@ -318,17 +234,17 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 				tmp.copy(t.pos).multiplyScalar(R + townHeight[i] + 0.05);
 				ringMesh.setMatrixAt(i, m.compose(tmp, upright[i], size.setScalar(grow * pulse * (known ? 0.8 : 1))));
 				beamMesh.setMatrixAt(i, m.compose(tmp, upright[i], size.set(grow, known ? 0.0001 : (1.2 + t.rank * 0.25) * (1 + f.space), grow)));
-				ringMesh.setColorAt(i, known ? blue : gold);
-				beamMesh.setColorAt(i, known ? blue : gold);
+				ringMesh.setColorAt(i, known ? blue : red);
+				beamMesh.setColorAt(i, known ? blue : red);
 			});
 			for (const mesh of [ringMesh, beamMesh]) { mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor!.needsUpdate = true; }
 		},
 		dispose() {
 			middle.dispose();
 			sharp.dispose();
-			for (const t of [base, height, water, night, clouds, u.uNoise.value]) t.dispose();
+			for (const t of [base, height, water, night]) t.dispose();
 			env.dispose();
-			ringMesh.dispose(); beamMesh.dispose(); city.dispose();
+			ringMesh.dispose(); beamMesh.dispose();
 		},
 	};
 }

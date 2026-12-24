@@ -4,17 +4,13 @@ import { useDarkMode, useLocations } from "../../contexts";
 import { DarkModeToggle } from "../darkModeToggle/DarkModeToggle";
 import tripRoutes from "../../config/tripRoutes.json";
 import { buildTowns, buildTrips, type Town, type TripRoute } from "./planet";
-import { createGlobe, HEIGHTS, PACES, type GlobeEngine, type GlobeState } from "./engine";
+import { createGlobe, type GlobeEngine, type GlobeState } from "./engine";
 import "./Globe.css";
 
-const STYLES = [["", "Classic"], ["lowpoly", "Low-poly"], ["digital", "Digital"], ["impressionist", "Impressionist"], ["surrealist", "Surrealist"]] as const;
+const STYLES = [["", "Classic"], ["surrealist", "Surrealist"]] as const;
 
-// Same rules as the Mapbox map: a style has its own copy of each poster, and the
-// painted styles of each badge too
-const styledUrl = (url: string, art: string) => {
-	const has = url.includes("/badges/") ? ["impressionist", "surrealist"] : ["digital", "impressionist", "surrealist"];
-	return has.includes(art) ? url.replace(/\/(posters|badges)\/([^/]+)\.\w+$/, `/$1/styled/${art}/$2.jpg`) : url;
-};
+// Surrealist has its own copy of each poster and badge, like on the Mapbox map
+const styledUrl = (url: string, art: string) => (art ? url.replace(/\/(posters|badges)\/([^/]+)\.\w+$/, `/$1/styled/${art}/$2.jpg`) : url);
 const toThumb = (url: string) => url.replace("/photos/", "/photos/thumbs/").replace("/posters/", "/posters/thumbs/");
 const fallBackTo = (url: string) => (e: React.SyntheticEvent<HTMLImageElement>) => {
 	if (e.currentTarget.src !== url) e.currentTarget.src = url;
@@ -32,7 +28,7 @@ const saveFound = (towns: Town[], found: Set<number>) => {
 	try { localStorage.setItem(SAVE_KEY, JSON.stringify([...found].map((i) => `${towns[i].name}|${towns[i].region}`))); } catch { /* private browsing */ }
 };
 
-const IDLE: GlobeState = { near: null, target: null, planetView: false, touring: true, pace: 2, height: 1 };
+const IDLE: GlobeState = { near: null, target: null, planetView: false, touring: false, inCity: false, bearing: 0 };
 
 function Globe({ art, onArt }: { art: string; onArt: (art: string) => void }) {
 	const { items } = useLocations();
@@ -66,7 +62,7 @@ function Globe({ art, onArt }: { art: string; onArt: (art: string) => void }) {
 			towns, trips: buildTrips(tripRoutes as TripRoute[], towns), found: known, ...look.current,
 			onState: setState,
 			onFound: () => { saveFound(towns, known); setFound(new Set(known)); },
-			badgeFor: (t) => t.badge && styledUrl(t.badge, look.current.art),
+			badgeFor: (url) => styledUrl(url, look.current.art),
 		}).then((made) => {
 			if (gone) { made.dispose(); return; }
 			engine.current = made;
@@ -88,7 +84,7 @@ function Globe({ art, onArt }: { art: string; onArt: (art: string) => void }) {
 	}, [photo, passport]);
 
 	const flyTo = useCallback((i: number) => { setPassport(false); engine.current?.flyTo(i); }, []);
-	// Drop focus after a click so the arrow keys go back to the saucer
+	// Drop focus after a click so the arrow keys go back to the map
 	const press = (fn: () => void) => (e: React.MouseEvent<HTMLButtonElement>) => { e.currentTarget.blur(); fn(); };
 
 	const near = state.near !== null ? towns[state.near] : null;
@@ -106,30 +102,35 @@ function Globe({ art, onArt }: { art: string; onArt: (art: string) => void }) {
 			)}
 
 			{status === "ready" && <>
+				{art === "surrealist" && <SoftClock />}
 				<div className="globe-top" aria-live="polite">
-					{state.target && !state.planetView && (
-						<div className="globe-pill">
-							{state.target.town !== null ? towns[state.target.town].name : "Open skies"}
-							<span>{state.target.km.toLocaleString()} km</span>
-						</div>
+					{state.target && state.target.town !== null && (
+						<div className="globe-pill">{towns[state.target.town].name}<span>{state.target.km.toLocaleString()} km</span></div>
 					)}
-					{!state.target && !near && !state.planetView && (
+					{!state.target && !near && (
 						<div className="globe-pill is-hint">
-							<span className="for-mouse">Left and right to steer, up and down for speed, space to stop, click to fly there</span>
-							<span className="for-touch">Drag to steer, tap to fly there</span>
+							<span className="for-mouse">Drag to move, scroll to zoom, right-drag to turn and tilt</span>
+							<span className="for-touch">Drag to move, pinch to zoom, two fingers to turn and tilt</span>
 						</div>
 					)}
-					{state.planetView && <div className="globe-pill is-hint"><span>Spin the planet and pick somewhere to go</span></div>}
 				</div>
 
-				{near && !state.planetView && <TownCard key={state.near} town={near} art={art} onPhoto={setPhoto} />}
+				{near && !state.target && <TownCard key={state.near} town={near} art={art} onPhoto={setPhoto} />}
 
-				{!state.planetView && (
-					<div className="globe-dials">
-						<Dial name="Speed" steps={PACES} at={state.pace} up="Faster" down="Slower" onSet={(to) => engine.current?.setPace(to)} />
-						<Dial name="Height" steps={HEIGHTS} at={state.height} up="Higher" down="Lower" onSet={(to) => engine.current?.setHeight(to)} />
-					</div>
-				)}
+				<div className="globe-tools" role="group" aria-label="View">
+					<button type="button" aria-label="Zoom in" onClick={press(() => engine.current?.zoom(0.45))}>+</button>
+					<button type="button" aria-label="Zoom out" onClick={press(() => engine.current?.zoom(2.2))}>−</button>
+					<button type="button" aria-label="Tilt up" onClick={press(() => engine.current?.tilt(0.25))}><Tilt up /></button>
+					<button type="button" aria-label="Tilt down" onClick={press(() => engine.current?.tilt(-0.25))}><Tilt /></button>
+					<button type="button" aria-label="Face north" onClick={press(() => engine.current?.faceNorth())}>
+						<svg viewBox="0 0 24 24" aria-hidden="true" style={{ transform: `rotate(${-state.bearing}deg)` }}><path d="M12 2 7.5 12h9z" fill="#cc0000" /><path d="M12 22 7.5 12h9z" fill="currentColor" /></svg>
+					</button>
+				</div>
+
+				<p className="globe-credit">
+					{state.inCity && <>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> · <a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a> · </>}
+					Imagery NASA · Terrain <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noreferrer">Mapzen</a>
+				</p>
 
 				<nav className="globe-bar" aria-label="Globe controls">
 					<button type="button" onClick={press(() => setPassport(true))}>Passport <b>{found.size}/{towns.length}</b></button>
@@ -145,7 +146,7 @@ function Globe({ art, onArt }: { art: string; onArt: (art: string) => void }) {
 				<div className="globe-passport" role="dialog" aria-modal="true" aria-label="Passport">
 					<header>
 						<h2>Passport</h2>
-						<p>{found.size} of {towns.length} found. Fly over a ? to reveal its stamps.</p>
+						<p>{found.size} of {towns.length} found. Visit a ? to reveal its stamps.</p>
 						<button type="button" autoFocus onClick={() => setPassport(false)} aria-label="Close passport">✕</button>
 					</header>
 					<ul>
@@ -177,16 +178,19 @@ function Globe({ art, onArt }: { art: string; onArt: (art: string) => void }) {
 	);
 }
 
-function Dial({ name, steps, at, up, down, onSet }: { name: string; steps: readonly (readonly [string, ...number[]])[]; at: number; up: string; down: string; onSet: (to: number) => void }) {
-	const step = (by: number) => (e: React.MouseEvent<HTMLButtonElement>) => { e.currentTarget.blur(); onSet(at + by); };
-	return (
-		<div className="globe-dial" role="group" aria-label={name}>
-			<button type="button" aria-label={up} disabled={at === steps.length - 1} onClick={step(1)}>+</button>
-			<p>{name}<b aria-live="polite">{steps[at][0]}</b></p>
-			<button type="button" aria-label={down} disabled={at === 0} onClick={step(-1)}>−</button>
-		</div>
-	);
-}
+// The clock that slides off the sky on the home page's Surrealist panel
+const SoftClock = () => (
+	<svg className="globe-clock" viewBox="-34 -24 68 88" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5">
+		<path d="M-30 0C-30-26 30-26 30 0C30 22 14 20 10 44C6 56-4 50-6 26C-12 20-30 20-30 0M0 0L2-15M0 0L13 5" />
+	</svg>
+);
+
+// The ground seen from above, or from nearer the horizon
+const Tilt = ({ up = false }: { up?: boolean }) => (
+	<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+		<path d={up ? "M8 11h8l5 7H3z" : "M5 5h14v14H5z"} />
+	</svg>
+);
 
 function TownCard({ town, art, onPhoto }: { town: Town; art: string; onPhoto: (url: string) => void }) {
 	const stamps = town.places.filter((p) => p.posterurl || p.photourl);
