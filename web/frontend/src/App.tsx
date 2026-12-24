@@ -71,6 +71,9 @@ function MapPage() {
                     <Globe art={style} onArt={setStyle} />
                 </Suspense>
             </div>
+            <a href="/" className="fixed left-5 top-20 z-40 hidden lg:block" aria-label="Home">
+                <img className="w-16 h-16" alt="" src="/static/badge.svg" />
+            </a>
             <DarkModeToggle />
         </>
     );
@@ -182,6 +185,8 @@ function Home({ openingStyle }: { openingStyle: string }) {
                         </React.Fragment>
                     ))}
                 </div>
+
+                <img className="w-20 h-20 md:w-24 md:h-24 mt-10 animate-fade-up delay-500" alt="Neil Dahlke, San Francisco and Chicago" src="/static/badge.svg" />
 
                 {/* The way to the globe — mobile only, pinned to the first viewport, hidden on scroll */}
                 <button
