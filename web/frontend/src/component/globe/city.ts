@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { beamSpot, createBeams } from "./beams";
+import { beamFor, createBeams } from "./beams";
 import { toLatLng, toVec, treeline, type Town } from "./planet";
 import type { Palette } from "./themes";
 import type { BuiltTile, TileRequest } from "./cityWorker";
@@ -175,7 +175,7 @@ export function createCity(small: boolean, towns: Town[], woodsAt: (lat: number,
 	sun.shadow.normalBias = 0.6;
 	scene.add(sun, sun.target, sky);
 
-	const beams = createBeams(towns, palette, 70), beamAt = towns.map((t) => { const at = beamSpot(t); return at ? toVec(...at) : t.pos; });
+	const beams = createBeams(towns, palette, 70), beamAt = towns.map((t) => { const at = beamFor(t)?.at; return at ? toVec(...at) : t.pos; });
 	const EAST = new THREE.Vector3(1, 0, 0), NORTH = new THREE.Vector3(0, 0, -1);
 	scene.add(beams.mesh);
 

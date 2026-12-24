@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { R, type Town } from "./planet";
-import { beamColor, createBeams } from "./beams";
+import { beamFor, createBeams } from "./beams";
 import type { Palette } from "./themes";
 import { airFrag, airVert, landFrag, landVert, markFrag, markVert } from "./earthShaders";
 
@@ -132,14 +132,14 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 	}));
 	sky.renderOrder = 0.5; // after the ground
 
-	/* Town markers: a soft ring on the ground, under the town's beam */
+	/* Town markers: a soft ring on the ground, in its beam's color if it has one */
 	const ringGeo = new THREE.RingGeometry(0.185, 0.21, 64).rotateX(-Math.PI / 2);
 	ringGeo.setAttribute("aFade", new THREE.BufferAttribute(new Float32Array(ringGeo.attributes.position.count).fill(0.9), 1));
 	const markMat = new THREE.ShaderMaterial({ vertexShader: markVert, fragmentShader: markFrag, transparent: true, depthWrite: false, side: THREE.DoubleSide });
 	const ringMesh = new THREE.InstancedMesh(ringGeo, markMat, towns.length);
 	const beams = createBeams(towns, palette, 1.2), lit: number[] = [];
 	ringMesh.renderOrder = 2;
-	towns.forEach((t, i) => ringMesh.setColorAt(i, beamColor(t)));
+	const ringColor = towns.map((t) => { const beam = beamFor(t); return beam ? new THREE.Color(beam.colors[0]) : palette.uniforms.uFound.value; });
 	const eastOf = towns.map((t) => new THREE.Vector3(0, 1, 0).cross(t.pos).normalize()), northOf = towns.map((t, i) => t.pos.clone().cross(eastOf[i]));
 	const townHeight = towns.map((t) => heightAt(t.pos));
 	const upright = towns.map((t) => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), t.pos));
@@ -224,11 +224,12 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 				const grow = (1 + t.rank * 0.18) * (1 + f.space * 3.2);
 				tmp.copy(t.pos).multiplyScalar(R + townHeight[i] + 0.05);
 				ringMesh.setMatrixAt(i, m.compose(tmp, upright[i], size.setScalar(grow * pulse * (known ? 0.8 : 1))));
+				ringMesh.setColorAt(i, ringColor[i]);
 				// A beam shoots up when its town is found
 				lit[i] = lit[i] === undefined ? Number(known) : THREE.MathUtils.damp(lit[i], Number(known), 2.2, dt);
 				beams.place(i, tmp, t.pos, eastOf[i], northOf[i], (1.8 + t.rank * 0.3) * (1 + f.space * 6), lit[i], f.time);
 			});
-			ringMesh.instanceMatrix.needsUpdate = true;
+			ringMesh.instanceMatrix.needsUpdate = ringMesh.instanceColor!.needsUpdate = true;
 			beams.commit();
 		},
 		dispose() {

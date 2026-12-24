@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { R, KM, toVec, type Town, type Trip } from "./planet";
-import { beamSpot } from "./beams";
+import { beamFor } from "./beams";
 import { createPalette, themeFor } from "./themes";
 import { createEarth } from "./earth";
 import { createCity } from "./city";
@@ -172,7 +172,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		wake();
 	};
 	const visit = (i: number, slow = 0) => {
-		const best = VIEWS[towns[i].name], beam = beamSpot(towns[i]);
+		const best = VIEWS[towns[i].name], beam = beamFor(towns[i])?.at;
 		goal.tilt = best?.[3] ?? 1.05;
 		if (best) goTo(toVec(best[0], best[1]), i, best[2] / (KM * 1000), best[4] / 57.29578, slow);
 		else goTo(beam ? toVec(...beam) : towns[i].pos, i, TOWN_VIEW, undefined, slow);

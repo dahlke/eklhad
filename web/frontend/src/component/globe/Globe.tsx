@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useDarkMode, useLocations } from "../../contexts";
 import tripRoutes from "../../config/tripRoutes.json";
 import { buildTowns, buildTrips, type Town, type TripRoute } from "./planet";
+import { beamFor } from "./beams";
 import { createGlobe, type GlobeEngine, type GlobeState } from "./engine";
 import "./Globe.css";
 
@@ -146,7 +147,7 @@ function Globe({ art: pageArt, onArt }: { art: string; onArt?: (art: string) => 
 				<div className="globe-passport" role="dialog" aria-modal="true" aria-label="Passport">
 					<header>
 						<h2>Passport</h2>
-						<p>{found.size} of {towns.length} found. Visit a ? to light its beam and see its stamps.</p>
+						<p>{found.size} of {towns.length} found. Visit a ? to reveal its stamps.</p>
 						<button type="button" autoFocus onClick={() => setPassport(false)} aria-label="Close passport">✕</button>
 					</header>
 					<ul>
@@ -194,7 +195,7 @@ const Tilt = ({ up = false }: { up?: boolean }) => (
 
 function TownCard({ town, art, onPhoto }: { town: Town; art: string; onPhoto: (url: string) => void }) {
 	const stamps = town.places.filter((p) => p.posterurl || p.photourl);
-	const others = town.places.length - 1;
+	const others = town.places.length - 1, beam = beamFor(town);
 	return (
 		<section className="globe-card" aria-label={town.name}>
 			<h2>{town.name}</h2>
@@ -204,6 +205,12 @@ function TownCard({ town, art, onPhoto }: { town: Town; art: string; onPhoto: (u
 				{town.current && " · I live here"}
 				{town.home && " · I grew up here"}
 			</p>
+			{beam && (
+				<p className="globe-beam">
+					{[...new Set(beam.colors)].map((c) => <i key={c} style={{ background: c }} />)}
+					{beam.what}
+				</p>
+			)}
 			{stamps.length > 0 && (
 				<div className="globe-stamps">
 					{stamps.map((p) => {
