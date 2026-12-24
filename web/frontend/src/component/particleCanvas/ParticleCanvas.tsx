@@ -6,12 +6,11 @@ import type { Place, Skyline, SkylineRequest } from "./skylineWorker";
 
 /*
  * Places as a dot matrix. Each scene is a height grid plus a landmark drawn as
- * vertical runs of dots, two scenes per place: the Golden Gate (wide, then
- * from Battery Spencer), Chicago (the skyline, then the Bean), Dublin (Howth
- * harbour, then a harp over the bay) and Tahoe City (the shore, then down the lake). The dots morph from one scene to the next on a
- * timer. While the globe is at a town, the dots show that town: one of these
- * four, or a scene built from map data by skylineWorker.ts. A small "view" button opens one bar with every choice: the style,
- * light or dark, and the speed.
+ * vertical runs of dots. The dots show the last town the globe went to, and
+ * only morph when it goes to another: the Golden Gate, Chicago's skyline and
+ * Howth harbour are drawn by hand, and skylineWorker.ts builds the rest from
+ * map data. A small "view" button opens one bar with every choice: the style,
+ * and light or dark.
  * Drawing runs at 30 fps while a scene changes and 15 fps between. On low battery, or when the browser asks to
  * save data, it only draws while a scene is changing and rests in between.
  * Dots near the cursor shimmer, and the mesh thins out behind the text.
@@ -25,10 +24,8 @@ import type { Place, Skyline, SkylineRequest } from "./skylineWorker";
  */
 
 const STYLE_NAMES = [["", "Classic"], ["surrealist", "Surrealist"]];
-const SPEEDS = [[0.5, "0.5×"], [1, "1×"], [2, "2×"], [0, "Pause"]] as const;
-const DRAWN: Record<string, number[]> = { "San Francisco": [0, 1], "Chicago": [2, 3], "Dublin": [4, 5] }; // scenes in terrain.bin, by town on the globe
-const HOLD_MS = 2500;
-const MORPH_MS = 1500;
+const DRAWN: Record<string, number> = { "San Francisco": 0, "Chicago": 2, "Dublin": 4 }; // scenes in terrain.bin, by town on the globe
+const MORPH_MS = 3000;
 const HOVER_RADIUS = 90;       // px around the cursor that shimmers
 const FRAME_MS = 1000 / 30;      // while a scene is changing or the cursor is over the panel
 const IDLE_FRAME_MS = 1000 / 15; // between changes, when only the water moves
@@ -111,15 +108,11 @@ interface Scene {
 
 export function ParticleCanvas({ style, onStyle, place }: { style: string; onStyle: (style: string) => void; place: Place | null }) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const [ready, setReady] = useState(false); // once the terrain has loaded
-    const [speed, setSpeed] = useState(0);    // index into SPEEDS
     const [open, setOpen] = useState(false);  // the bar of choices
     const { isDarkMode, toggleDarkMode } = useDarkMode();
     const maskRef = useRef<() => void>(() => {});
-    const rateRef = useRef<number>(SPEEDS[0][0]); // cycle speed the draw loop reads; 0 when paused
-    rateRef.current = SPEEDS[speed][0];
     const placeRef = useRef(place);
-    const followRef = useRef<() => void>(() => {}); // shows the scenes for the current place
+    const followRef = useRef<() => void>(() => {}); // shows the scene for the current place
     useEffect(() => { placeRef.current = place; followRef.current(); }, [place]);
 
     useEffect(() => {
@@ -139,11 +132,8 @@ export function ParticleCanvas({ style, onStyle, place }: { style: string; onSty
         let cancelled = false;
 
         let target = 0;                  // scene being morphed toward
-        let playing: number[] = [];      // scenes taking turns: all the drawn ones, or one town's
         const built = new Map<string, number | null>(); // scenes made from map data, null while on the way
         let builder: Worker | null = null;
-        let clock = 0;                   // cycle time: runs at the chosen speed, stops when paused
-        let lastSwitch = 0;              // on that clock
         let lastFrame = 0;
         let saver = false;               // saving power: only draw while something is changing
         let stale = true;                // the canvas needs a draw even if nothing is moving
@@ -252,17 +242,11 @@ export function ParticleCanvas({ style, onStyle, place }: { style: string; onSty
         const ease = (w: number) => w * w * (3 - 2 * w);
         const fade = (i: number, n: number) => Math.max(0, Math.min(1, i / ((n - 1) * EDGE_FADE)));
 
-        function go(i: number) {
-            target = i;
-            lastSwitch = clock;
-            setReady(true);
-        }
-
         function follow() {
-            if (!scenes.length) return;
             const to = placeRef.current;
-            const made = to && built.get(to.name);
-            if (to && !DRAWN[to.name] && made === undefined) {
+            if (!scenes.length || !to) return; // away from any town, keep the last one
+            const scene = DRAWN[to.name] ?? built.get(to.name);
+            if (scene === undefined) {
                 built.set(to.name, null);
                 if (!builder) {
                     builder = new Worker(new URL("./skylineWorker.ts", import.meta.url), { type: "module" });
@@ -275,9 +259,7 @@ export function ParticleCanvas({ style, onStyle, place }: { style: string; onSty
                 }
                 builder.postMessage({ place: to, rows, cols } satisfies SkylineRequest);
             }
-            if (to && !DRAWN[to.name] && typeof made !== "number") return; // keep the last scene until this one is ready
-            playing = !to ? Object.values(DRAWN).flat().concat(6, 7) : DRAWN[to.name] ?? [made as number];
-            if (!playing.includes(target)) go(playing[0]);
+            if (typeof scene === "number") target = scene; // keep the last scene until this one is ready
         }
 
         // Dots near the cursor twinkle: each gets its own phase from `seed`
@@ -520,13 +502,10 @@ export function ParticleCanvas({ style, onStyle, place }: { style: string; onSty
             raf = requestAnimationFrame(tick);
             // A little slack so a 60 Hz screen lands on every second frame
             if (!visible || now - lastFrame < (busy ? FRAME_MS : IDLE_FRAME_MS) - 4) return;
-            const since = Math.min(100, now - lastFrame);
-            const dt = since * (rateRef.current || 1); // a change of town still plays out while paused
+            const dt = Math.min(100, now - lastFrame);
             lastFrame = now;
-            clock += since * rateRef.current;
             let moving = false;
             if (scenes.length) {
-                if (playing.length > 1 && clock - lastSwitch > MORPH_MS + HOLD_MS) go(playing[(playing.indexOf(target) + 1) % playing.length]);
                 scenes.forEach((s, i) => {
                     const step = (i === target ? dt : -dt) / MORPH_MS;
                     s.weight = Math.max(0, Math.min(1, s.weight + step));
@@ -577,7 +556,6 @@ export function ParticleCanvas({ style, onStyle, place }: { style: string; onSty
                     scenes.push({ heights, runs, beacons, weight: s === 0 ? 1 : 0 });
                 }
                 stale = true;
-                go(0);
                 follow();
             })
             .catch(() => { /* fog only */ });
@@ -659,14 +637,6 @@ export function ParticleCanvas({ style, onStyle, place }: { style: string; onSty
                             {option("Light", !isDarkMode, () => { if (isDarkMode) toggleDarkMode(); })}
                             {option("Dark", isDarkMode, () => { if (!isDarkMode) toggleDarkMode(); })}
                         </div>
-                        {ready && (
-                            <>
-                                <span className="opacity-50">speed</span>
-                                <div className="flex gap-3">
-                                    {SPEEDS.map(([, label], i) => option(label, i === speed, () => setSpeed(i)))}
-                                </div>
-                            </>
-                        )}
                     </div>
                 )}
             </div>
