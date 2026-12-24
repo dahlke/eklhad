@@ -1,9 +1,10 @@
 /* Turns map tiles into city pieces off the main thread: a painted ground, extruded
    buildings and tree positions. Data: OpenStreetMap by way of OpenFreeMap, and Mapzen terrain. */
 import { ShapeUtils, Vector2 } from "three";
+import { treeline } from "./planet";
 import { area2, readTile, type Feature } from "./mvt";
 
-export interface TileRequest { key: string; z: number; x: number; y: number; px: number; detail: boolean; trees: number; base: string }
+export interface TileRequest { key: string; z: number; x: number; y: number; px: number; detail: boolean; trees: number; woods: number[] /* how wooded each corner is */ }
 export interface BuiltTile {
 	key: string;
 	failed?: boolean;
@@ -17,6 +18,7 @@ export interface BuiltTile {
 	wall?: Uint16Array; // decimeters along and up the wall
 	index?: Uint32Array;
 	trees?: Float32Array; // x, y, z, size
+	firs?: boolean; // the trees are conifers
 }
 
 const post = self as unknown as { postMessage(m: BuiltTile, t: Transferable[]): void };
@@ -25,7 +27,7 @@ let source: Promise<string> | null = null;
 const template = () => source ??= fetch("https://tiles.openfreemap.org/planet").then((r) => r.json()).then((j) => j.tiles[0] as string).catch((e) => { source = null; throw e; });
 
 /* Ground colors */
-const WATER = "#245a78", WOOD = "#4a5a3a", GRASS = "#76835a", ASPHALT = "#5f5c64", WALK = "#bdb8ad";
+const BARE = "#aaa598", WATER = "#245a78", WOOD = "#4a5a3a", GRASS = "#76835a", ASPHALT = "#5f5c64", WALK = "#bdb8ad";
 const COVER: Record<string, string> = { wood: WOOD, grass: GRASS, sand: "#d8c9a0", rock: "#9a938a", ice: "#eef3f6", farmland: "#a39c6c", wetland: "#75885c" };
 const USE: Record<string, string> = {
 	pitch: "#6f9a5a", track: "#b07a60", playground: "#b9a98a", stadium: "#a7a9a0", cemetery: "#869a68", zoo: GRASS,
@@ -104,10 +106,16 @@ async function build(r: TileRequest): Promise<[BuiltTile, Transferable[]]> {
 			if (c) { trace(f, l.extent, true); ctx.fillStyle = c; ctx.fill("evenodd"); }
 		}
 	};
-	ctx.fillStyle = r.base;
-	ctx.fillRect(0, 0, r.px, r.px);
-	fill("landuse", (f) => (f.props.class === "residential" && near ? "#b3aca0" : near ? USE[f.props.class as string] : undefined));
-	if (!near) fill("park", () => "#6f8450");
+	// Bare ground takes on the green of any forest the photo shows, except in town
+	const [wa, wb, wc, wd] = (tile.building?.features.length ?? 0) > 400 ? [0, 0, 0, 0] : r.woods, bare = rgb(BARE), leafy = rgb(WOOD);
+	const woodsAt = (u: number, v: number) => (wa * (1 - u) + wb * u) * (1 - v) + (wc * (1 - u) + wd * u) * v;
+	const wild = (u: number, v: number) => { const k = Math.min(1, Math.max(0, (woodsAt(u, v) - 0.12) / 0.33)); return bare.map((c, i) => c + (leafy[i] - c) * k); };
+	const PATCH = 32, patch = new ImageData(PATCH, PATCH);
+	for (let j = 0; j < PATCH; j++) for (let i = 0; i < PATCH; i++) patch.data.set([...wild((i + 0.5) / PATCH, (j + 0.5) / PATCH), 255], (j * PATCH + i) * 4);
+	const swatch = new OffscreenCanvas(PATCH, PATCH);
+	swatch.getContext("2d")!.putImageData(patch, 0, 0);
+	ctx.drawImage(swatch, 0, 0, r.px, r.px);
+	fill("landuse", (f) => (f.props.class === "residential" ? "#b3aca0" : near ? USE[f.props.class as string] : undefined));
 	fill("landcover", (f) => COVER[f.props.class as string]);
 	fill("landuse", (f) => (["pitch", "track", "playground"].includes(f.props.class as string) ? USE[f.props.class as string] : undefined));
 	fill("water", (f) => (f.props.brunnel === "tunnel" ? undefined : WATER));
@@ -157,6 +165,8 @@ async function build(r: TileRequest): Promise<[BuiltTile, Transferable[]]> {
 		ctx.strokeStyle = "#5f5a56"; ctx.lineWidth = 3 * perMeter; ctx.stroke();
 	}
 
+	if (r.trees) fill("building", () => "#b0aaa0"); // so no tree grows indoors
+
 	const out: BuiltTile = { key: r.key, span, grid: GRID, heights };
 	const send: Transferable[] = [heights.buffer as ArrayBuffer];
 
@@ -164,13 +174,19 @@ async function build(r: TileRequest): Promise<[BuiltTile, Transferable[]]> {
 	if (r.trees) {
 		const d = ctx.getImageData(0, 0, r.px, r.px).data, spots: number[] = [];
 		const wood = rgb(WOOD), grass = rgb(GRASS), walk = rgb(WALK), step = 11 * perMeter;
+		// Conifers up north, up high, and along the California coast, where redwoods pass 90 m
+		const deg = (lat * 180) / Math.PI, lng = ((r.x + 0.5) / n) * 360 - 180, wooded = woodsAt(0.5, 0.5), limit = treeline(deg);
+		const redwoods = wooded > 0.3 && deg > 36 && deg < 42.2 && lng > -124.6 && lng < -123.2 + (40 - deg) * 0.4;
+		out.firs = wooded > 0.25 && (redwoods || Math.abs(deg) > 37 || heights[(GRID * GRID) >> 1] > 1200);
 		const is = (i: number, c: number[]) => Math.abs(d[i] - c[0]) + Math.abs(d[i + 1] - c[1]) + Math.abs(d[i + 2] - c[2]) < 5;
 		for (let y = step / 2, j = 0; y < r.px; y += step, j++) for (let x = step / 2, i = 0; x < r.px; x += step, i++) {
 			const px = Math.min(r.px - 1, x + (hash(i, j) - 0.5) * step), py = Math.min(r.px - 1, y + (hash(j, i + 7) - 0.5) * step);
 			const at = (Math.floor(py) * r.px + Math.floor(px)) * 4, luck = hash(i + 3, j * 1.7);
-			if (!(is(at, wood) ? luck < 0.85 : is(at, grass) ? luck < 0.16 : is(at, walk) && luck < 0.16)) continue;
-			const u = px / r.px, v = py / r.px;
-			spots.push(u * span, onGround(u, v), v * span, (is(at, wood) ? 6 : 4) * (0.7 + hash(i, j + 5) * 0.8));
+			const u = px / r.px, v = py / r.px, open = wild(u, v), forest = is(at, wood) || (woodsAt(u, v) > 0.15 && Math.abs(d[at] - open[0]) + Math.abs(d[at + 1] - open[1]) + Math.abs(d[at + 2] - open[2]) < 12);
+			if (!(is(at, wood) ? luck < 0.85 : forest ? luck < woodsAt(u, v) : is(at, grass) ? luck < 0.16 : is(at, walk) && luck < 0.16)) continue;
+			const ground = onGround(u, v), vary = 0.7 + hash(i, j + 5) * 0.8;
+			if (ground > limit - hash(j, i) * 300) continue;
+			spots.push(u * span, ground, v * span, (out.firs ? (redwoods && forest ? 62 : forest ? 22 : 11) : forest ? 6 : 4) * vary);
 		}
 		// Too many for the graphics chip: thin them evenly
 		const count = spots.length / 4, keep = Math.min(count, r.trees);

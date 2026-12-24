@@ -1,4 +1,4 @@
-"""Cut public Earth imagery into the files the realistic globe at /fly loads.
+"""Cut public Earth imagery into the files the globe loads.
 
 Put these in one folder, then run the script with that folder and an output folder:
 

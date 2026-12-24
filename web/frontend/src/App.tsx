@@ -1,6 +1,5 @@
 import React, { Suspense, lazy, useState, useEffect, useLayoutEffect, useRef } from "react";
 
-const Map = lazy(() => import("./component/map/Map"));
 const Globe = lazy(() => import("./component/globe/Globe"));
 
 import "./App.css";
@@ -26,24 +25,10 @@ const mapFallback = (
     </div>
 );
 
-// The Go server and Vite both serve index.html for any path, so /map needs no
-// router: it renders the same lazy Map chunk full screen.
-function MapPage() {
-    return (
-        <>
-            <div className="fixed inset-0">
-                <Suspense fallback={mapFallback}>
-                    <Map />
-                </Suspense>
-            </div>
-            <DarkModeToggle />
-        </>
-    );
-}
-
 // The home page comes in four styles. "" is Classic, the original serif page;
 // the others are set as data-art on <html>, which art.css and the terrain
-// canvas both read. The home page opens in Classic; /digital, /impressionist
+// canvas both read. The menu offers Classic and Surrealist, the two the globe
+// has too. The home page opens in Classic; /digital, /impressionist
 // and /surrealist open in that style.
 const STYLE_PAGES: Record<string, string> = { "/digital": "digital", "/impressionist": "impressionist", "/surrealist": "surrealist" };
 
@@ -65,27 +50,34 @@ function loadFonts(style: string) {
     document.head.appendChild(link);
 }
 
-// Prototype of a Mapbox-free globe you fly around, at /fly
-function FlyPage() {
-    const [style, setStyle] = useState("");
+function useStyle(style: string) {
     useLayoutEffect(() => {
         if (style) document.documentElement.dataset.art = style;
         else delete document.documentElement.dataset.art;
         loadFonts(style);
     }, [style]);
+}
+
+// The Go server and Vite both serve index.html for any path, so /map needs no
+// router: it renders the same lazy Globe chunk full screen.
+function MapPage() {
+    const [style, setStyle] = useState("");
+    useStyle(style);
     return (
-        <div className="fixed inset-0">
-            <Suspense fallback={mapFallback}>
-                <Globe art={style} onArt={setStyle} />
-            </Suspense>
-        </div>
+        <>
+            <div className="globe-page fixed inset-0">
+                <Suspense fallback={mapFallback}>
+                    <Globe art={style} onArt={setStyle} />
+                </Suspense>
+            </div>
+            <DarkModeToggle />
+        </>
     );
 }
 
 function App() {
     const path = window.location.pathname.replace(/\/+$/, "");
     if (path === "/map") return <MapPage />;
-    if (path === "/fly") return <FlyPage />;
     return <Home openingStyle={STYLE_PAGES[path] ?? ""} />;
 }
 
@@ -105,11 +97,7 @@ const artFilters = (
 
 function Home({ openingStyle }: { openingStyle: string }) {
     const [style, setStyle] = useState(openingStyle);
-    useLayoutEffect(() => {
-        if (style) document.documentElement.dataset.art = style;
-        else delete document.documentElement.dataset.art;
-        loadFonts(style);
-    }, [style]);
+    useStyle(style);
 
     const gravatar = useGravatar();
     const [showScrollTop, setShowScrollTop] = useState(false);
@@ -204,9 +192,9 @@ function Home({ openingStyle }: { openingStyle: string }) {
             </div>
 
             {/* Map — fixed full-screen behind profile on mobile, sticky column on desktop */}
-            <div className="map-pane fixed inset-0 z-0 md:inset-auto md:w-3/5 md:sticky md:top-0 md:h-screen">
+            <div className="fixed inset-0 z-0 md:inset-auto md:w-3/5 md:sticky md:top-0 md:h-screen">
                 <Suspense fallback={mapFallback}>
-                    <Map art={style} />
+                    <Globe art={style} />
                 </Suspense>
             </div>
 
@@ -215,7 +203,7 @@ function Home({ openingStyle }: { openingStyle: string }) {
 
             {showScrollTop && (
                 <button
-                    className="md:hidden fixed bottom-6 left-6 z-50 bg-black/60 border border-white/30 text-white rounded-full w-10 h-10 flex items-center justify-center text-lg"
+                    className="md:hidden fixed top-5 right-5 z-50 bg-black/60 border border-white/30 text-white rounded-full w-10 h-10 flex items-center justify-center text-lg"
                     onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
                     aria-label="Back to top"
                 >

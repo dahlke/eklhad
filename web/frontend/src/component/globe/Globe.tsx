@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDarkMode, useLocations } from "../../contexts";
-import { DarkModeToggle } from "../darkModeToggle/DarkModeToggle";
 import tripRoutes from "../../config/tripRoutes.json";
 import { buildTowns, buildTrips, type Town, type TripRoute } from "./planet";
 import { createGlobe, type GlobeEngine, type GlobeState } from "./engine";
@@ -9,7 +8,7 @@ import "./Globe.css";
 
 const STYLES = [["", "Classic"], ["surrealist", "Surrealist"]] as const;
 
-// Surrealist has its own copy of each poster and badge, like on the Mapbox map
+// Surrealist has its own copy of each poster and badge
 const styledUrl = (url: string, art: string) => (art ? url.replace(/\/(posters|badges)\/([^/]+)\.\w+$/, `/$1/styled/${art}/$2.jpg`) : url);
 const toThumb = (url: string) => url.replace("/photos/", "/photos/thumbs/").replace("/posters/", "/posters/thumbs/");
 const fallBackTo = (url: string) => (e: React.SyntheticEvent<HTMLImageElement>) => {
@@ -30,7 +29,9 @@ const saveFound = (towns: Town[], found: Set<number>) => {
 
 const IDLE: GlobeState = { near: null, target: null, planetView: false, touring: false, inCity: false, bearing: 0 };
 
-function Globe({ art, onArt }: { art: string; onArt: (art: string) => void }) {
+// The style menu shows only when onArt is given; the home page has its own
+function Globe({ art: pageArt, onArt }: { art: string; onArt?: (art: string) => void }) {
+	const art = pageArt === "surrealist" ? pageArt : "";
 	const { items } = useLocations();
 	const { isDarkMode } = useDarkMode();
 	const towns = useMemo(() => buildTowns(items ?? []), [items]);
@@ -95,7 +96,6 @@ function Globe({ art, onArt }: { art: string; onArt: (art: string) => void }) {
 		<div className="globe" data-look={art || "classic"}>
 			<div ref={root} className="globe-canvas" />
 			<div ref={labels} className="globe-labels" aria-hidden="true" />
-			<DarkModeToggle />
 
 			{status !== "ready" && (
 				<p className="globe-status">{status === "loading" ? "Building the planet" : "This browser could not start the 3D view."}</p>
@@ -136,9 +136,9 @@ function Globe({ art, onArt }: { art: string; onArt: (art: string) => void }) {
 					<button type="button" onClick={press(() => setPassport(true))}>Passport <b>{found.size}/{towns.length}</b></button>
 					<button type="button" aria-pressed={state.planetView} onClick={press(() => engine.current?.setPlanetView(!state.planetView))}>Planet</button>
 					<button type="button" aria-pressed={state.touring} onClick={press(() => engine.current?.setTour(!state.touring))}>Tour</button>
-					<select aria-label="Style" value={art} onChange={(e) => { onArt(e.target.value); e.currentTarget.blur(); }}>
+					{onArt && <select aria-label="Style" value={art} onChange={(e) => { onArt(e.target.value); e.currentTarget.blur(); }}>
 						{STYLES.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-					</select>
+					</select>}
 				</nav>
 			</>}
 

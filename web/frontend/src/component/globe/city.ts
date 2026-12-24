@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { toLatLng } from "./planet";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { toLatLng, treeline } from "./planet";
 import type { Palette } from "./themes";
 import type { BuiltTile, TileRequest } from "./cityWorker";
 
@@ -23,7 +24,7 @@ export interface CityFrame {
 
 interface Tile { z: number; x: number; y: number; fine: boolean; group: THREE.Group; built: BuiltTile; drop(): void }
 
-export function createCity(small: boolean, colorAt: (d: THREE.Vector3) => string, palette: Palette) {
+export function createCity(small: boolean, woodsAt: (lat: number, lng: number) => number, palette: Palette) {
 	const scene = new THREE.Scene();
 	const camera = new THREE.PerspectiveCamera(50, 1, 1, 90000);
 	const root = new THREE.Group();
@@ -32,7 +33,7 @@ export function createCity(small: boolean, colorAt: (d: THREE.Vector3) => string
 
 	/* Shared looks: haze with distance, a soft outer edge that shows the globe behind, lights at night */
 	const u = {
-		uFocus: { value: new THREE.Vector3() }, uEye: { value: new THREE.Vector3() }, uEdge: { value: 30000 }, uClock: { value: 0 }, ...palette.uniforms, uSway: palette.uSway, uNightly: palette.uNightly,
+		uFocus: { value: new THREE.Vector3() }, uEye: { value: new THREE.Vector3() }, uEdge: { value: 30000 }, uTreeline: { value: 3000 }, uClock: { value: 0 }, ...palette.uniforms, uSway: palette.uSway, uNightly: palette.uNightly,
 		uHole: { value: new THREE.Vector4() }, uLoaded: { value: new Float32Array(25) },
 	};
 	// Surrealist buildings lean and sway more the taller they are
@@ -56,7 +57,7 @@ export function createCity(small: boolean, colorAt: (d: THREE.Vector3) => string
 			s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
 					varying vec3 vAt;
 					uniform vec3 uFocus, uEye, uPaper, uLand, uWood, uRock, uSnow, uWater, uInk, uRoad, uWall, uPane, uLight;
-					uniform float uEdge, uNightly, uClock;
+					uniform float uEdge, uNightly, uClock, uTreeline;
 					float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 					${head}`)
 				.replace("#include <map_fragment>", `#include <map_fragment>\n${color}`)
@@ -64,12 +65,13 @@ export function createCity(small: boolean, colorAt: (d: THREE.Vector3) => string
 				.replace("#include <dithering_fragment>", `
 					float far = distance(vAt, uEye);
 					float keep = 1.0 - smoothstep(0.55, 1.0, distance(vAt.xz, uFocus.xz) / uEdge);
-					gl_FragColor = vec4(mix(gl_FragColor.rgb, uPaper, 1.0 - exp(-pow(far / 26000.0, 1.3))) * keep, keep);`);
+					gl_FragColor = vec4(mix(gl_FragColor.rgb, uPaper, 1.0 - exp(-pow(far / 34000.0, 1.3))) * keep, keep);`);
 		};
 		return mat;
 	};
 	const groundHead = `
 		uniform vec4 uHole; uniform float uLoaded[25];
+		varying float vFlat;
 		float wetness, road;
 		float soft(vec2 p) {
 			vec2 i = floor(p), f = fract(p); f *= f * (3.0 - 2.0 * f);
@@ -86,11 +88,15 @@ export function createCity(small: boolean, colorAt: (d: THREE.Vector3) => string
 		float bright = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)), green = smoothstep(0.012, 0.034, diffuseColor.g - diffuseColor.r);
 		vec3 ground = mix(uLand * clamp(pow(bright / 0.36, 0.35), 0.86, 1.14), uWood * (0.9 + bright * 0.6), green);
 		ground = mix(ground, uSnow, smoothstep(0.7, 0.85, bright));
+		// Bare rock on steep and high ground, then snow where it can lie
+		float rough = soft(vAt.xz * 0.004) * 0.6 + soft(vAt.xz * 0.017) * 0.4, high = vAt.y - uTreeline + (rough - 0.5) * 500.0;
+		ground = mix(ground, uRock * (0.88 + rough * 0.24), max(smoothstep(0.80, 0.62, vFlat + (rough - 0.5) * 0.12), smoothstep(-150.0, 200.0, high) * 0.8));
+		ground = mix(ground, uSnow, smoothstep(150.0, 650.0, high) * smoothstep(0.55, 0.74, vFlat + (rough - 0.5) * 0.2));
 		diffuseColor.rgb = mix(mix(ground, uRoad, road), uWater, wetness);
 		diffuseColor.rgb *= 1.0 + (hash21(floor(vAt.xz * 0.6)) - 0.5) * 0.10 * (1.0 - wetness) * (1.0 - smoothstep(300.0, 1500.0, distance(vAt, uEye)));`;
 	const groundGlow = `totalEmissiveRadiance += uNightly * road * uLight * 0.10 * (0.35 + 0.65 * pow(0.5 + 0.5 * sin(vAt.x * 0.18) * sin(vAt.z * 0.18), 2.0));`;
 	const groundLook = (map: THREE.Texture, far: boolean) => {
-		const mat = dress(new THREE.MeshStandardMaterial({ map, roughness: 1 }), "", "", groundHead, groundColor(far), groundGlow);
+		const mat = dress(new THREE.MeshStandardMaterial({ map, roughness: 1 }), "varying float vFlat;", "vFlat = normalize(normal * vec3(1.0, 1.6, 1.0)).y;", groundHead, groundColor(far), groundGlow);
 		const inner = mat.onBeforeCompile;
 		mat.onBeforeCompile = (s, r) => {
 			inner.call(mat, s, r);
@@ -141,10 +147,21 @@ export function createCity(small: boolean, colorAt: (d: THREE.Vector3) => string
 		Object.assign(s.uniforms, u);
 		s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\n${swayHead}`).replace("#include <begin_vertex>", "vec3 transformed = swayed(position);");
 	};
-	const treeLook = dress(new THREE.MeshStandardMaterial({ roughness: 1 }), "varying float vPick;", "vPick = fract(instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.73);", "varying float vPick;",
-		"diffuseColor.rgb = uWood * mix(0.72, 0.98, vPick);", "");
+	const treeLook = dress(new THREE.MeshStandardMaterial({ roughness: 1 }), "uniform vec3 uEye; varying float vPick, vTrunk;",
+		"vPick = fract(instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.73); vTrunk = step(length(position.xz), 0.03) * step(position.y, 0.31);", "varying float vPick, vTrunk;",
+		"diffuseColor.rgb = mix(uWood * mix(0.58, 0.86, vPick), vec3(0.24, 0.11, 0.07), step(0.5, vTrunk));", "");
+	const grown = treeLook.onBeforeCompile;
+	treeLook.onBeforeCompile = (s, r) => {
+		grown.call(treeLook, s, r);
+		// Trees right by the camera shrink away, so none blocks the view
+		s.vertexShader = s.vertexShader.replace("#include <begin_vertex>", "vec3 transformed = position * smoothstep(50.0, 170.0, distance((modelMatrix * instanceMatrix[3]).xyz, uEye));");
+	};
 	treeLook.customProgramCacheKey = () => "tree";
 	const treeGeo = new THREE.IcosahedronGeometry(1, small ? 0 : 1).scale(0.85, 1, 0.85).translate(0, 0.8, 0);
+
+	// Conifers are a meter tall here and scaled to size: three tiers on a bare trunk
+	const tiers = [[0.13, 0.42, 0.40], [0.105, 0.36, 0.62], [0.07, 0.30, 0.85]].map(([r, h, y]) => new THREE.ConeGeometry(r, h, 6, 1, true).translate(0, y, 0));
+	const firGeo = mergeGeometries([...tiers, new THREE.CylinderGeometry(0.014, 0.022, 0.3, 5, 1, true).translate(0, 0.15, 0)]);
 
 	/* Light */
 	const sun = new THREE.DirectionalLight("#fffaf2", 2.7), sky = new THREE.HemisphereLight("#f4f8ff", "#b9c0cc", 1.6);
@@ -163,6 +180,7 @@ export function createCity(small: boolean, colorAt: (d: THREE.Vector3) => string
 		const { lat, lng } = toLatLng(d);
 		return { x: (lng + 180) / 360, y: (1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2, cos: Math.cos(lat * RAD) };
 	};
+	const latAt = (y: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) / RAD;
 	const meters = () => 2 * Math.PI * AROUND * anchor!.cos;
 	const toLocal = (d: THREE.Vector3, out: THREE.Vector3) => {
 		const m = mercator(d);
@@ -183,7 +201,7 @@ export function createCity(small: boolean, colorAt: (d: THREE.Vector3) => string
 			const x = Math.min(g - 1, Math.max(0, i - 1)), y = Math.min(g - 1, Math.max(0, j - 1)), k = j * n + i, skirt = x !== i - 1 || y !== j - 1;
 			p.set([(x / (g - 1)) * b.span, b.heights[y * g + x] - (skirt ? b.span * 0.02 : 0), (y / (g - 1)) * b.span], k * 3);
 			uv.set([x / (g - 1), y / (g - 1)], k * 2);
-			tmp.set((h(x - 1, y) - h(x + 1, y)) / (2 * pitch), 1, (h(x, y - 1) - h(x, y + 1)) / (2 * pitch)).normalize().toArray(nor, k * 3);
+			tmp.set((h(x - 1, y) - h(x + 1, y)) / (2 * pitch), 0.7, (h(x, y - 1) - h(x, y + 1)) / (2 * pitch)).normalize().toArray(nor, k * 3);
 			if (i < n - 1 && j < n - 1) idx.push(k, k + n, k + 1, k + 1, k + n, k + n + 1);
 		}
 		const geo = new THREE.BufferGeometry();
@@ -221,10 +239,10 @@ export function createCity(small: boolean, colorAt: (d: THREE.Vector3) => string
 			drops.push(() => bg.dispose());
 		}
 		if (b.trees?.length) {
-			const mesh = new THREE.InstancedMesh(treeGeo, treeLook, b.trees.length / 4), m = new THREE.Matrix4();
+			const mesh = new THREE.InstancedMesh(b.firs ? firGeo : treeGeo, treeLook, b.trees.length / 4), m = new THREE.Matrix4();
 			for (let i = 0; i < mesh.count; i++) {
-				const s = b.trees[i * 4 + 3];
-				mesh.setMatrixAt(i, m.makeScale(s * 0.8, s, s * 0.8).setPosition(b.trees[i * 4], b.trees[i * 4 + 1], b.trees[i * 4 + 2]));
+				const s = b.trees[i * 4 + 3], wide = b.firs ? s : s * 0.8;
+				mesh.setMatrixAt(i, m.makeScale(wide, s, wide).setPosition(b.trees[i * 4], b.trees[i * 4 + 1], b.trees[i * 4 + 2]));
 			}
 			mesh.castShadow = mesh.receiveShadow = true;
 			group.add(mesh);
@@ -253,7 +271,7 @@ export function createCity(small: boolean, colorAt: (d: THREE.Vector3) => string
 		return 0;
 	};
 
-	let restless = true, clock = 0, base = "#aaa598", busy = 0;
+	let restless = true, clock = 0, busy = 0;
 	const wants = new Map<string, TileRequest & { fine: boolean; order: number }>();
 	workers.forEach((w) => {
 		w.onmessage = (e: MessageEvent<BuiltTile>) => {
@@ -288,7 +306,7 @@ export function createCity(small: boolean, colorAt: (d: THREE.Vector3) => string
 				if (y < 0 || y >= n) continue;
 				const fine = z === NEAR_Z && ring <= (small ? 0 : 1) && dist < 9000;
 				const key = `${z}/${x}/${y}/${fine ? 1 : 0}`;
-				wants.set(key, { key, z, x, y, fine, detail: fine, px: fine && !small ? 2048 : 1024, trees: fine ? (small ? 1500 : 4000) : 0, base, order: extra + Math.hypot(i, j) });
+				wants.set(key, { key, z, x, y, fine, detail: fine, px: fine && !small ? 2048 : 1024, trees: fine ? (small ? 1500 : 6000) : 0, woods: [0, 1, 2, 3].map((k) => woodsAt(latAt((y + (k >> 1)) / n), ((x + (k & 1)) / n) * 360 - 180)), order: extra + Math.hypot(i, j) });
 			}
 		};
 		ask(FAR_Z, 2, 0);
@@ -313,7 +331,6 @@ export function createCity(small: boolean, colorAt: (d: THREE.Vector3) => string
 			const m = mercator(f.pos);
 			if (!anchor || Math.abs(m.x - anchor.x) * 4e7 > 30000 || Math.abs(m.y - anchor.y) * 4e7 > 30000) {
 				anchor = m;
-				base = colorAt(f.pos);
 				for (const t of tiles.values()) spot(t);
 				restless = true;
 			}
@@ -356,6 +373,7 @@ export function createCity(small: boolean, colorAt: (d: THREE.Vector3) => string
 			if (restless || now !== seen || palette.uSway.value > 0.01) { sun.shadow.needsUpdate = true; restless = false; seen = now; }
 
 			u.uFocus.value.copy(focus); u.uEye.value.copy(camera.position);
+			u.uTreeline.value = treeline(toLatLng(f.pos).lat);
 			u.uEdge.value = (meters() / n) * 2;
 			u.uClock.value = f.time;
 			const nn = 2 ** NEAR_Z, cx = Math.floor(m.x * nn), cy = Math.floor(m.y * nn), size = meters() / nn;
@@ -367,7 +385,7 @@ export function createCity(small: boolean, colorAt: (d: THREE.Vector3) => string
 		dispose() {
 			this.rest();
 			workers.forEach((w) => w.terminate());
-			buildingLook.dispose(); shadowLook.dispose(); treeLook.dispose(); treeGeo.dispose(); sun.dispose(); sky.dispose();
+			buildingLook.dispose(); shadowLook.dispose(); treeLook.dispose(); treeGeo.dispose(); firGeo.dispose(); sun.dispose(); sky.dispose();
 		},
 	};
 }

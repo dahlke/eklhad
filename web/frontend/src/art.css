@@ -1,15 +1,8 @@
 /*
- * Photos stay as they were taken in every style; the stamps change with it.
- * Digital, Impressionist and Surrealist show their own copy of each stamp
- * poster (see Map.tsx), and Digital turns the small pin badges blue. The
- * styles (data-art on <html>, set in App.tsx) repaint the panel and the map,
- * each in a light and a dark version.
+ * The styles (data-art on <html>, set in App.tsx) repaint the panel, each in a
+ * light and a dark version. The globe has its own colors for Classic and
+ * Surrealist, in component/globe/themes.ts.
  */
-
-/* Digital: the small stamps in blue */
-[data-art="digital"] .stamp-badge {
-    filter: grayscale(1) sepia(1) hue-rotate(175deg) saturate(2.6) contrast(1.15);
-}
 
 /* The bar of choices, in every style */
 .control-bar {
@@ -57,7 +50,7 @@
     color: var(--ink) !important;
 }
 
-/* Impressionist: a cream canvas by day, a blue night; painted portrait, a warm tint on the map */
+/* Impressionist: a cream canvas by day, a blue night; painted portrait */
 [data-art="impressionist"] {
     --ink: #2f3f6f;
 }
@@ -70,13 +63,11 @@
 .dark[data-art="impressionist"] .profile-panel {
     background: linear-gradient(180deg, #141a38 0%, #252b55 50%, #3a2f52 100%) !important;
 }
-/* Only the one portrait gets the brushy wobble: on hundreds of map stamps it
-   would redraw on every pan */
 [data-art="impressionist"] .profile-panel img {
     filter: url(#art-impressionist) saturate(1.5) contrast(0.95);
 }
 
-/* Surrealist: bright desert by day, dusk over sand at night; melted portrait, a sand tint on the map */
+/* Surrealist: bright desert by day, dusk over sand at night; melted portrait */
 [data-art="surrealist"] {
     --ink: #3a2a1a;
 }
@@ -91,53 +82,4 @@
 }
 [data-art="surrealist"] .profile-panel img {
     filter: url(#art-surrealist) sepia(0.4) saturate(1.6) hue-rotate(-12deg);
-}
-
-/*
- * Map stamps change shape with the style, since color alone is hard to see at
- * their size. Digital: square with a dotted frame. Impressionist: soft, with
- * a warm halo. Surrealist: a melted blob.
- */
-[data-art="digital"] .map-custom-marker.has-badge,
-[data-art="digital"] .map-custom-marker.has-badge .stamp-badge {
-    border-radius: 3px !important;
-}
-[data-art="digital"] .map-custom-marker.has-badge {
-    outline: 1px dotted #58b9f7;
-    outline-offset: 2px;
-}
-
-[data-art="impressionist"] .map-custom-marker.has-badge {
-    box-shadow:
-        0 0 0 2px rgba(246, 230, 207, 0.9),
-        0 0 10px 4px rgba(242, 119, 60, 0.5) !important;
-}
-
-[data-art="surrealist"] .map-custom-marker.has-badge,
-[data-art="surrealist"] .map-custom-marker.has-badge .stamp-badge {
-    border-radius: 52% 48% 30% 70% / 36% 40% 80% 66% !important;
-}
-[data-art="surrealist"] .map-custom-marker.has-badge {
-    box-shadow: 0 6px 0 -2px rgba(217, 181, 150, 0.85), 0 2px 6px rgba(0, 0, 0, 0.6) !important;
-}
-
-/*
- * The map takes the style's color from a flat tint laid over it. A CSS filter
- * on the map itself had to be recomputed on every frame the globe moves.
- */
-[data-art="impressionist"] .map-pane::after,
-[data-art="surrealist"] .map-pane::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-}
-[data-art="impressionist"] .map-pane::after {
-    background: rgba(246, 214, 190, 0.16);
-}
-.dark[data-art="impressionist"] .map-pane::after {
-    background: rgba(40, 48, 110, 0.28);
-}
-[data-art="surrealist"] .map-pane::after {
-    background: rgba(190, 120, 70, 0.22);
 }

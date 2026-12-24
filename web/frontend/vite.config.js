@@ -5,29 +5,18 @@ import { configDefaults } from 'vitest/config';
 export default defineConfig(() => ({
     build: {
       outDir: 'build',
-      commonjsOptions: {
-        include: [/react-map-gl/, /node_modules/],
-      },
       rollupOptions: {
         output: {
           manualChunks: (id) => {
-            if (id.includes('mapbox-gl') || id.includes('react-map-gl')) return 'mapbox-gl';
             if (id.includes('react-dom') || id.includes('react/')) return 'vendor-react';
             if (id.includes('date-fns')) return 'vendor-date';
           },
         },
       },
-      // mapbox-gl is inherently large and is already lazy-loaded via React.lazy
-      // in App.tsx, so the warning is cosmetic.
-      chunkSizeWarningLimit: 2000,
+      // three.js and the trip routes make the Globe chunk large, but App.tsx loads it lazily
+      chunkSizeWarningLimit: 900,
     },
     plugins: [react()],
-    optimizeDeps: {
-      include: ['react-map-gl/mapbox', 'mapbox-gl'],
-      rolldownOptions: {
-        onwarn() {},
-      },
-    },
     test: {
       globals: true,
       environment: 'jsdom',

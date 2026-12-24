@@ -174,15 +174,22 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 
 	// The ground's own color near a spot, brightened to suit a city block
 	const cc = document.createElement("canvas");
-	cc.width = 512; cc.height = 256;
+	const CW = 2700, CH = 1350;
+	cc.width = CW; cc.height = CH;
 	const cx = cc.getContext("2d", { willReadFrequently: true })!;
-	cx.drawImage(base.image as CanvasImageSource, 0, 0, 512, 256);
-	const colorAt = (d: THREE.Vector3) => {
-		const [r, g, b] = cx.getImageData(Math.floor((Math.atan2(-d.z, d.x) / (2 * Math.PI) + 0.5) * 512) % 512, Math.min(255, Math.floor((0.5 - Math.asin(d.y) / Math.PI) * 256)), 1, 1).data;
-		const lift = 150 / Math.max(20, (r + g + b) / 3), paved = [172, 167, 156];
-		// A pixel of sea says nothing about the land beside it
-		const mix = b > r * 1.15 ? 0 : 0.45;
-		return `rgb(${[r, g, b].map((c, i) => Math.round(Math.min(235, c * lift) * mix + paved[i] * (1 - mix))).join()})`;
+	cx.drawImage(base.image as CanvasImageSource, 0, 0, CW, CH);
+	const photo = cx.getImageData(0, 0, CW, CH).data;
+	// How wooded the photo looks near a spot, 0 to 1: forests are its darkest ground. The street map often leaves forests out.
+	const woodsAt = (lat: number, lng: number) => {
+		const x = ((lng + 180) / 360) * CW - 0.5, y = (0.5 - lat / 180) * CH - 0.5;
+		let sum = 0, all = 0;
+		for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) {
+			const px = Math.floor(x) + i, py = Math.max(0, Math.min(CH - 1, Math.floor(y) + j)), at = (py * CW + ((px + CW) % CW)) * 4;
+			const [r, g, b] = photo.subarray(at, at + 3), weight = Math.max(0, 2 - Math.hypot(px - x, py - y));
+			if (b > g || g < 15 || !weight) continue; // sea says nothing about the land beside it
+			sum += weight * THREE.MathUtils.smoothstep(g / (r + 1), 0.82, 0.96) * (1 - THREE.MathUtils.smoothstep(g, 42, 64)); all += weight;
+		}
+		return all ? sum / all : 0;
 	};
 
 	group.add(sky, land, homeBeam, ringMesh, beamMesh);
@@ -195,7 +202,7 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 	let windowTimer = 0, last = 0;
 
 	return {
-		group, colorAt, heightAt, size: u.uSize.value, env: env.texture, sunDir: u.uSunDir.value,
+		group, woodsAt, heightAt, size: u.uSize.value, env: env.texture, sunDir: u.uSunDir.value,
 		townHeight,
 		update(f: EarthFrame) {
 			const dt = Math.min(0.1, Math.max(0, f.time - last));

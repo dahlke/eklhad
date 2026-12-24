@@ -30,7 +30,17 @@ const CLOSEST = 0.0032, FARTHEST = 330;
 const PLANET = 60; // beyond this it is the planet view
 const TOWN_VIEW = 0.05; // where a visit to a town ends up
 const MAX_TILT = 1.4;
+// Places whose sight is a mountain, a canyon or trees, and where to look at it from:
+// lat, lng, meters away, tilt, bearing
+const VIEWS: Record<string, [number, number, number, number, number]> = {
+	"Mount Shasta": [41.39, -122.215, 11000, 1.27, 35],
+	"Avenue of the Giants": [40.2545, -123.8225, 650, 1.2, 330],
+	"Zermatt": [45.995, 7.705, 7000, 1.27, 222],
+	"Yosemite Valley": [37.735, -119.59, 5200, 1.28, 78],
+	"Grand Canyon National Park": [36.1, -112.1, 9000, 1.15, 60],
+};
 const NEAR = 1.9; // units from a town that count as being there
+const REST = 20000; // milliseconds without input before drawing stops
 const LINGER = 16; // seconds the tour looks around a town
 const V = () => new THREE.Vector3();
 const clamp = THREE.MathUtils.clamp;
@@ -54,7 +64,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 	const start = Math.max(towns.findIndex((t) => t.current), 0);
 
 	const earth = await createEarth(renderer, towns, small, palette);
-	const city = createCity(small, earth.colorAt, palette);
+	const city = createCity(small, earth.woodsAt, palette);
 	city.scene.environment = earth.env;
 	scene.add(earth.group);
 	let cityMix = 0, stopped = false;
@@ -134,6 +144,10 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 	const toured = new Set<number>([start]);
 	const isPlanet = () => goal.dist > PLANET && !flight;
 
+	// With nothing going on the picture stands still, so an open page costs next to nothing
+	let awake = performance.now() + REST, scrolled = 0;
+	const wake = () => { awake = performance.now() + REST; };
+
 	let lastState = "";
 	const emit = () => {
 		const s: GlobeState = {
@@ -153,13 +167,19 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		const b0 = view.bearing, turn = ((bearing - b0 + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
 		flight = { from: pos.clone(), to, town, t: 0, secs, d0: Math.log(view.dist), d1: Math.log(d1), rise: climb, b0, b1: b0 + turn };
 		lingered = 0;
+		wake();
 	};
-	const visit = (i: number) => goTo(towns[i].pos, i, TOWN_VIEW);
+	const visit = (i: number) => {
+		const best = VIEWS[towns[i].name];
+		goal.tilt = best?.[3] ?? 1.05;
+		if (best) goTo(toVec(best[0], best[1]), i, best[2] / (KM * 1000), best[4] / 57.29578);
+		else goTo(towns[i].pos, i, TOWN_VIEW);
+	};
 	const settle = () => { // stop where we are
 		flight = null;
 		goal.pos.copy(pos); goal.dist = view.dist; goal.bearing = view.bearing;
 	};
-	const takeOver = () => { engaged = true; touring = false; if (flight) settle(); };
+	const takeOver = () => { wake(); engaged = true; touring = false; if (flight) settle(); };
 
 	// The tour follows trips Neil really took, and hops to somewhere new at a dead end
 	const nextStop = () => {
@@ -279,11 +299,13 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		if (e.type === "keyup") { keys.delete(k); return; }
 		if (e.metaKey || e.ctrlKey || e.altKey || !MOVES.includes(k)) return;
 		// Leave the keys alone while a panel or button has focus
+		if (root.clientWidth < window.innerWidth && !root.matches(":hover")) return; // on the home page they scroll, unless the mouse is here
 		if (e.target instanceof Element && e.target.closest("button, input, select, [role=dialog]")) return;
 		e.preventDefault();
 		keys.add(k);
 	};
 	const onBlur = () => keys.clear();
+	const onScroll = () => { scrolled = performance.now(); };
 	el.addEventListener("pointerdown", onDown);
 	el.addEventListener("pointermove", onMove);
 	el.addEventListener("pointerup", onUp);
@@ -293,6 +315,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 	window.addEventListener("keydown", onKey);
 	window.addEventListener("keyup", onKey);
 	window.addEventListener("blur", onBlur);
+	window.addEventListener("scroll", onScroll, { passive: true });
 
 	/* Labels: only the few best towns in view, and never two on top of each other */
 	const labelEls = new Map<number, HTMLButtonElement>();
@@ -350,7 +373,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		const picks: { i: number; x: number; y: number; score: number }[] = [];
 		const add = (i: number, score: number) => {
 			if (v.z > 1 || Math.abs(v.x) > 0.96 || Math.abs(v.y) > 0.94) return;
-			if (small && (0.5 - v.y * 0.5) * height < 170) return; // the credits and buttons are up there
+			if ((0.5 - v.y * 0.5) * height < (small ? 170 : width <= 860 ? 100 : 0)) return; // the credits and buttons are up there
 			picks.push({ i, x: (v.x * 0.5 + 0.5) * width, y: (0.5 - v.y * 0.5) * height, score });
 		};
 		if (inCity) places.forEach((p, i) => {
@@ -386,6 +409,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 	};
 
 	const resize = () => {
+		wake();
 		width = root.clientWidth || 1; height = root.clientHeight || 1;
 		const ratio = Math.min(window.devicePixelRatio, small ? 1.5 : 2) * quality;
 		renderer.setPixelRatio(ratio);
@@ -465,6 +489,8 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 	const tick = (now: number) => {
 		if (stopped) return;
 		raf = requestAnimationFrame(tick);
+		if (flight || touring || keys.size || pointers.size || city.tiles.waiting) wake();
+		if (now > awake || now - scrolled < 200) return; // hold still while the page scrolls, too
 		const dt = clamp((now - last) / 1000, 0, 0.05);
 		// A gap over a tenth of a second is a paused tab, not a slow frame
 		if (now - last < 100) {
@@ -517,10 +543,8 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 	raf = requestAnimationFrame(tick);
 
 	return {
-		setArt(art: string) {
-		theme = themeFor(art);
-		},
-		setDark(on: boolean) { night.goal = on ? 1 : 0; },
+		setArt(art: string) { theme = themeFor(art); wake(); },
+		setDark(on: boolean) { night.goal = on ? 1 : 0; wake(); },
 		setPlanetView,
 		zoom(f: number) { zoomBy(f); },
 		tilt(by: number) { rotateBy(0, by); },
@@ -539,6 +563,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 			window.removeEventListener("keydown", onKey);
 			window.removeEventListener("keyup", onKey);
 			window.removeEventListener("blur", onBlur);
+			window.removeEventListener("scroll", onScroll);
 			scene.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.Points || o instanceof THREE.LineSegments) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } });
 			canvasQuad.geometry.dispose();
 			blendMat.dispose();

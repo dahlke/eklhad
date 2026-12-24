@@ -16,6 +16,9 @@ export function toLatLng(v: Vector3): { lat: number; lng: number } {
 	return { lat: Math.asin(Math.max(-1, Math.min(1, v.y))) / RAD, lng: Math.atan2(-v.z, v.x) / RAD };
 }
 
+// About how high trees grow, in meters: 2,600 at Shasta, 2,350 in the Alps
+export const treeline = (lat: number) => Math.max(300, 5200 - 62 * Math.abs(lat));
+
 export interface Town {
 	name: string;
 	region: string;
