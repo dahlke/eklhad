@@ -43,6 +43,7 @@ const VIEWS: Record<string, [number, number, number, number, number]> = {
 const NEAR = 1.9; // units from a town that count as being there
 const REST = 20000; // milliseconds without input before drawing stops
 const OPENING = 16; // seconds to come down from space when the page opens
+const DRIFT = 60000; // milliseconds untouched before the view eases back out to the whole planet
 const LINGER = 16; // seconds the tour looks around a town
 const V = () => new THREE.Vector3();
 const clamp = THREE.MathUtils.clamp;
@@ -149,6 +150,8 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 	// With nothing going on the picture stands still, so an open page costs next to nothing
 	let awake = performance.now() + REST, scrolled = 0;
 	const wake = () => { awake = performance.now() + REST; };
+	let untouched = 0, ticked = performance.now();
+	const touch = () => { untouched = 0; };
 
 	let lastState = "";
 	const emit = () => {
@@ -181,7 +184,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		flight = null;
 		goal.pos.copy(pos); goal.dist = view.dist; goal.bearing = view.bearing;
 	};
-	const takeOver = () => { wake(); engaged = true; touring = false; if (flight) settle(); };
+	const takeOver = () => { wake(); touch(); engaged = true; touring = false; if (flight) settle(); };
 
 	// The tour follows trips Neil really took, and hops to somewhere new at a dead end
 	const nextStop = () => {
@@ -314,6 +317,9 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 	el.addEventListener("pointercancel", onUp);
 	el.addEventListener("wheel", onWheel, { passive: false });
 	el.addEventListener("contextmenu", onMenu);
+	// Reading a town's card counts as using the globe
+	const TOUCHES = ["pointerdown", "pointermove", "wheel", "keydown"], panel = root.parentElement ?? root;
+	TOUCHES.forEach((t) => panel.addEventListener(t, touch, { passive: true }));
 	window.addEventListener("keydown", onKey);
 	window.addEventListener("keyup", onKey);
 	window.addEventListener("blur", onBlur);
@@ -461,7 +467,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 
 		/* Towns */
 		let best: number | null = null, away = view.dist < 4 ? NEAR : 0;
-		towns.forEach((t, i) => {
+		if (away) towns.forEach((t, i) => {
 			const d = pos.angleTo(t.pos) * R - (i === near ? 0.3 : 0);
 			if (d < away) [best, away] = [i, d];
 		});
@@ -492,6 +498,14 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		if (stopped) return;
 		raf = requestAnimationFrame(tick);
 		if (flight || touring || keys.size || pointers.size || city.tiles.waiting) wake();
+		// Count only time on screen, so a tab left in the background is where you left it
+		untouched += Math.min(now - ticked, 100);
+		ticked = now;
+		if (flight || touring || pointers.size) touch();
+		if (untouched > DRIFT) {
+			touch();
+			if (!isPlanet() && !document.querySelector("[role=dialog]")) goTo(pos, null, 205, 0, OPENING);
+		}
 		if (now > awake || now - scrolled < 200) return; // hold still while the page scrolls, too
 		const dt = clamp((now - last) / 1000, 0, 0.05);
 		// A gap over a tenth of a second is a paused tab, not a slow frame
@@ -562,6 +576,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 			stopped = true;
 			cancelAnimationFrame(raf);
 			watcher.disconnect();
+			TOUCHES.forEach((t) => panel.removeEventListener(t, touch));
 			window.removeEventListener("keydown", onKey);
 			window.removeEventListener("keyup", onKey);
 			window.removeEventListener("blur", onBlur);
