@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { toLatLng, treeline } from "./planet";
+import { beamSpot, createBeams } from "./beams";
+import { toLatLng, toVec, treeline, type Town } from "./planet";
 import type { Palette } from "./themes";
 import type { BuiltTile, TileRequest } from "./cityWorker";
 
@@ -20,11 +21,12 @@ export interface CityFrame {
 	aspect: number;
 	time: number;
 	sun: THREE.Vector3; // toward the sun, in globe space
+	lit: number[]; // how brightly each town's beam shines
 }
 
 interface Tile { z: number; x: number; y: number; fine: boolean; group: THREE.Group; built: BuiltTile; drop(): void }
 
-export function createCity(small: boolean, woodsAt: (lat: number, lng: number) => number, palette: Palette) {
+export function createCity(small: boolean, towns: Town[], woodsAt: (lat: number, lng: number) => number, palette: Palette) {
 	const scene = new THREE.Scene();
 	const camera = new THREE.PerspectiveCamera(50, 1, 1, 90000);
 	const root = new THREE.Group();
@@ -172,6 +174,10 @@ export function createCity(small: boolean, woodsAt: (lat: number, lng: number) =
 	sun.shadow.bias = -0.0004;
 	sun.shadow.normalBias = 0.6;
 	scene.add(sun, sun.target, sky);
+
+	const beams = createBeams(towns, palette, 70), beamAt = towns.map((t) => { const at = beamSpot(t); return at ? toVec(...at) : t.pos; });
+	const EAST = new THREE.Vector3(1, 0, 0), NORTH = new THREE.Vector3(0, 0, -1);
+	scene.add(beams.mesh);
 
 	const tmp = new THREE.Vector3();
 	/* The anchor: tile spots are kept in Mercator, scaled so meters are true here */
@@ -372,6 +378,13 @@ export function createCity(small: boolean, woodsAt: (lat: number, lng: number) =
 			sun.shadow.autoUpdate = false;
 			if (restless || now !== seen || palette.uSway.value > 0.01) { sun.shadow.needsUpdate = true; restless = false; seen = now; }
 
+			beamAt.forEach((at, i) => {
+				if (at.dot(f.pos) < 0.99998) { beams.hide(i); return; } // beyond 40 km
+				toLocal(at, tmp).y = groundAt(at);
+				beams.place(i, tmp, up, EAST, NORTH, 2600, f.lit[i], f.time);
+			});
+			beams.commit();
+
 			u.uFocus.value.copy(focus); u.uEye.value.copy(camera.position);
 			u.uTreeline.value = treeline(toLatLng(f.pos).lat);
 			u.uEdge.value = (meters() / n) * 2;
@@ -384,6 +397,7 @@ export function createCity(small: boolean, woodsAt: (lat: number, lng: number) =
 		rest() { wants.clear(); for (const t of [...tiles.values()]) t.drop(); anchor = null; ready = 0; },
 		dispose() {
 			this.rest();
+			beams.dispose();
 			workers.forEach((w) => w.terminate());
 			buildingLook.dispose(); shadowLook.dispose(); treeLook.dispose(); treeGeo.dispose(); firGeo.dispose(); sun.dispose(); sky.dispose();
 		},

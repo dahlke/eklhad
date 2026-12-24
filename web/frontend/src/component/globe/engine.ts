@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { R, KM, toVec, type Town, type Trip } from "./planet";
+import { beamSpot } from "./beams";
 import { createPalette, themeFor } from "./themes";
 import { createEarth } from "./earth";
 import { createCity } from "./city";
@@ -41,6 +42,7 @@ const VIEWS: Record<string, [number, number, number, number, number]> = {
 };
 const NEAR = 1.9; // units from a town that count as being there
 const REST = 20000; // milliseconds without input before drawing stops
+const OPENING = 16; // seconds to come down from space when the page opens
 const LINGER = 16; // seconds the tour looks around a town
 const V = () => new THREE.Vector3();
 const clamp = THREE.MathUtils.clamp;
@@ -64,7 +66,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 	const start = Math.max(towns.findIndex((t) => t.current), 0);
 
 	const earth = await createEarth(renderer, towns, small, palette);
-	const city = createCity(small, earth.woodsAt, palette);
+	const city = createCity(small, towns, earth.woodsAt, palette);
 	city.scene.environment = earth.env;
 	scene.add(earth.group);
 	let cityMix = 0, stopped = false;
@@ -158,22 +160,22 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		if (key !== lastState) { lastState = key; opts.onState(s); }
 	};
 
-	const goTo = (p: THREE.Vector3, town: number | null, dist: number, bearing = 0.35) => {
+	const goTo = (p: THREE.Vector3, town: number | null, dist: number, bearing = 0.35, slow = 0) => {
 		const to = p.clone().normalize(), away = pos.angleTo(to) * R, d1 = clamp(dist, CLOSEST, FARTHEST);
 		// Rise high enough to see both ends on the way
 		const peak = Math.log(clamp(away * 1.1, 0.001, 170)), mid = (Math.log(view.dist) + Math.log(d1)) / 2;
 		const climb = Math.max(0, peak - mid);
-		const secs = calm ? 0.01 : clamp(1.6 + Math.abs(Math.log(view.dist / d1)) * 0.4 + climb * 0.75, 1.6, 7.5);
+		const secs = calm ? 0.01 : slow || clamp(1.6 + Math.abs(Math.log(view.dist / d1)) * 0.4 + climb * 0.75, 1.6, 7.5);
 		const b0 = view.bearing, turn = ((bearing - b0 + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
 		flight = { from: pos.clone(), to, town, t: 0, secs, d0: Math.log(view.dist), d1: Math.log(d1), rise: climb, b0, b1: b0 + turn };
 		lingered = 0;
 		wake();
 	};
-	const visit = (i: number) => {
-		const best = VIEWS[towns[i].name];
+	const visit = (i: number, slow = 0) => {
+		const best = VIEWS[towns[i].name], beam = beamSpot(towns[i]);
 		goal.tilt = best?.[3] ?? 1.05;
-		if (best) goTo(toVec(best[0], best[1]), i, best[2] / (KM * 1000), best[4] / 57.29578);
-		else goTo(towns[i].pos, i, TOWN_VIEW);
+		if (best) goTo(toVec(best[0], best[1]), i, best[2] / (KM * 1000), best[4] / 57.29578, slow);
+		else goTo(beam ? toVec(...beam) : towns[i].pos, i, TOWN_VIEW, undefined, slow);
 	};
 	const settle = () => { // stop where we are
 		flight = null;
@@ -517,7 +519,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		earth.update({ camera, time: uTime.value, space: uSpace.value, pos, close: cityMix, found });
 		// Real streets fade in from about 60 km up
 		if (view.dist < 1.6) {
-			city.update({ pos, heading, dist: view.dist * KM * 1000, tilt: view.tilt, fov: camera.fov, aspect: camera.aspect, time: uTime.value, sun: earth.sunDir });
+			city.update({ pos, heading, dist: view.dist * KM * 1000, tilt: view.tilt, fov: camera.fov, aspect: camera.aspect, time: uTime.value, sun: earth.sunDir, lit: earth.lit });
 			cityMix = (1 - THREE.MathUtils.smoothstep(Math.log(view.dist), Math.log(0.5), Math.log(0.95))) * city.ready;
 		} else if (cityMix > 0 || city.ready) { cityMix = 0; city.rest(); }
 		starMat.opacity = night.value * 0.5;
@@ -538,7 +540,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		renderer.setRenderTarget(null);
 		renderer.render(canvasScene, camera);
 	};
-	visit(start); // open on the whole planet, then drop in at home
+	visit(start, OPENING); // open on the whole planet, then drop in at home
 	last = performance.now();
 	raf = requestAnimationFrame(tick);
 

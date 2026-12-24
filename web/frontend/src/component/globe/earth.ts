@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { R, type Town } from "./planet";
+import { beamColor, createBeams } from "./beams";
 import type { Palette } from "./themes";
 import { airFrag, airVert, landFrag, landVert, markFrag, markVert } from "./earthShaders";
 
@@ -131,26 +132,15 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 	}));
 	sky.renderOrder = 0.5; // after the ground
 
-	/* Home: a tall red line over the town Neil lives in */
-	const homeAt = towns.findIndex((t) => t.current);
-	const homeMat = new THREE.ShaderMaterial({
-		transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uUnfound: palette.uniforms.uUnfound },
-		vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-		fragmentShader: "uniform vec3 uUnfound; varying vec2 vUv; void main() { gl_FragColor = vec4(uUnfound, pow(1.0 - vUv.y, 1.3) * 0.75); }",
-	});
-	const homeBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 1, 20, 1, true).translate(0, 0.5, 0), homeMat);
-	homeBeam.visible = homeAt >= 0;
-	homeBeam.renderOrder = 2;
-
-	/* Town markers: a soft ring on the ground under a thin beam. Red until found, then blue. */
+	/* Town markers: a soft ring on the ground, under the town's beam */
 	const ringGeo = new THREE.RingGeometry(0.185, 0.21, 64).rotateX(-Math.PI / 2);
-	const beamGeo = new THREE.CylinderGeometry(0.012, 0.022, 1, 8, 1, true).translate(0, 0.5, 0);
 	ringGeo.setAttribute("aFade", new THREE.BufferAttribute(new Float32Array(ringGeo.attributes.position.count).fill(0.9), 1));
-	const bp = beamGeo.attributes.position as THREE.BufferAttribute;
-	beamGeo.setAttribute("aFade", new THREE.BufferAttribute(new Float32Array(bp.count).map((_, i) => (bp.getY(i) > 0.5 ? 0 : 0.75)), 1));
 	const markMat = new THREE.ShaderMaterial({ vertexShader: markVert, fragmentShader: markFrag, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-	const ringMesh = new THREE.InstancedMesh(ringGeo, markMat, towns.length), beamMesh = new THREE.InstancedMesh(beamGeo, markMat, towns.length);
-	ringMesh.renderOrder = beamMesh.renderOrder = 2;
+	const ringMesh = new THREE.InstancedMesh(ringGeo, markMat, towns.length);
+	const beams = createBeams(towns, palette, 1.2), lit: number[] = [];
+	ringMesh.renderOrder = 2;
+	towns.forEach((t, i) => ringMesh.setColorAt(i, beamColor(t)));
+	const eastOf = towns.map((t) => new THREE.Vector3(0, 1, 0).cross(t.pos).normalize()), northOf = towns.map((t, i) => t.pos.clone().cross(eastOf[i]));
 	const townHeight = towns.map((t) => heightAt(t.pos));
 	const upright = towns.map((t) => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), t.pos));
 
@@ -172,7 +162,6 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 	const env = pmrem.fromScene(room, 0.02);
 	pmrem.dispose(); dome.dispose(); domeMat.dispose();
 
-	// The ground's own color near a spot, brightened to suit a city block
 	const cc = document.createElement("canvas");
 	const CW = 2700, CH = 1350;
 	cc.width = CW; cc.height = CH;
@@ -192,18 +181,16 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 		return all ? sum / all : 0;
 	};
 
-	group.add(sky, land, homeBeam, ringMesh, beamMesh);
-	if (homeAt >= 0) { homeBeam.position.copy(towns[homeAt].pos).multiplyScalar(R + townHeight[homeAt]); homeBeam.quaternion.copy(upright[homeAt]); }
-	for (const o of [sky, land, homeBeam, ringMesh, beamMesh]) o.frustumCulled = false;
+	group.add(sky, land, ringMesh, beams.mesh);
+	for (const o of [sky, land, ringMesh]) o.frustumCulled = false;
 
 	const UP = new THREE.Vector3(0, 1, 0);
 	const overhead = new THREE.Vector3(), east = new THREE.Vector3(), slant = new THREE.Vector3(), tmp = new THREE.Vector3(), size = new THREE.Vector3(), m = new THREE.Matrix4();
-	const { uFound: { value: blue }, uUnfound: { value: red } } = palette.uniforms;
 	let windowTimer = 0, last = 0;
 
 	return {
 		group, woodsAt, heightAt, size: u.uSize.value, env: env.texture, sunDir: u.uSunDir.value,
-		townHeight,
+		townHeight, lit,
 		update(f: EarthFrame) {
 			const dt = Math.min(0.1, Math.max(0, f.time - last));
 			last = f.time;
@@ -214,15 +201,12 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 			overhead.copy(f.pos);
 			east.crossVectors(UP, overhead).normalize();
 			slant.copy(east).multiplyScalar(-0.75).addScaledVector(tmp.crossVectors(overhead, east), THREE.MathUtils.clamp(-overhead.y * 4, -1, 1) * 0.65).normalize();
-		const angle = THREE.MathUtils.lerp(0.95, 0.8, f.space);
-		u.uSunDir.value.copy(overhead).multiplyScalar(Math.cos(angle)).addScaledVector(slant, Math.sin(angle)).normalize();
+			const angle = THREE.MathUtils.lerp(0.95, 0.8, f.space);
+			u.uSunDir.value.copy(overhead).multiplyScalar(Math.cos(angle)).addScaledVector(slant, Math.sin(angle)).normalize();
 
-			const wideAs = 1 + f.space * 7;
-			homeBeam.scale.set(wideAs, 4 + f.space * 10, wideAs);
 			// Hills shrink to nearly life size behind a city, to match it
 			u.uRelief.value = relief = RELIEF * palette.relief.value * THREE.MathUtils.lerp(1, 0.14, f.close);
-			homeBeam.visible = homeAt >= 0 && f.close < 0.5;
-			ringMesh.visible = beamMesh.visible = f.close < 0.5;
+			ringMesh.visible = beams.mesh.visible = f.close < 0.5;
 
 			/* Rings sit under the camera and reach just past the horizon */
 			const c = f.camera.position, far = c.length();
@@ -240,18 +224,19 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 				const grow = (1 + t.rank * 0.18) * (1 + f.space * 3.2);
 				tmp.copy(t.pos).multiplyScalar(R + townHeight[i] + 0.05);
 				ringMesh.setMatrixAt(i, m.compose(tmp, upright[i], size.setScalar(grow * pulse * (known ? 0.8 : 1))));
-				beamMesh.setMatrixAt(i, m.compose(tmp, upright[i], size.set(grow, known ? 0.0001 : (1.2 + t.rank * 0.25) * (1 + f.space), grow)));
-				ringMesh.setColorAt(i, known ? blue : red);
-				beamMesh.setColorAt(i, known ? blue : red);
+				// A beam shoots up when its town is found
+				lit[i] = lit[i] === undefined ? Number(known) : THREE.MathUtils.damp(lit[i], Number(known), 2.2, dt);
+				beams.place(i, tmp, t.pos, eastOf[i], northOf[i], (1.8 + t.rank * 0.3) * (1 + f.space * 6), lit[i], f.time);
 			});
-			for (const mesh of [ringMesh, beamMesh]) { mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor!.needsUpdate = true; }
+			ringMesh.instanceMatrix.needsUpdate = true;
+			beams.commit();
 		},
 		dispose() {
 			middle.dispose();
 			sharp.dispose();
 			for (const t of [base, height, water, night]) t.dispose();
 			env.dispose();
-			ringMesh.dispose(); beamMesh.dispose();
+			ringMesh.dispose(); beams.dispose();
 		},
 	};
 }

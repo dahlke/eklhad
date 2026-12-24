@@ -146,7 +146,7 @@ function Globe({ art: pageArt, onArt }: { art: string; onArt?: (art: string) => 
 				<div className="globe-passport" role="dialog" aria-modal="true" aria-label="Passport">
 					<header>
 						<h2>Passport</h2>
-						<p>{found.size} of {towns.length} found. Visit a ? to reveal its stamps.</p>
+						<p>{found.size} of {towns.length} found. Visit a ? to light its beam and see its stamps.</p>
 						<button type="button" autoFocus onClick={() => setPassport(false)} aria-label="Close passport">✕</button>
 					</header>
 					<ul>

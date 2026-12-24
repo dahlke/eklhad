@@ -8,8 +8,8 @@ import TERRAIN_URL from "./terrain.bin?url";
  * vertical runs of dots, two scenes per place: the Golden Gate (wide, then
  * from Battery Spencer), Chicago (the skyline, then the Bean), Dublin (Howth
  * harbour, then a harp over the bay) and Tahoe City (the shore, then down the lake). The dots morph from one scene to the next on a
- * timer. A small "view" button opens one bar with every choice: the place,
- * the style, light or dark, and the speed.
+ * timer. A small "view" button opens one bar with every choice: the style,
+ * light or dark, and the speed.
  * Drawing runs at 30 fps while a scene changes and 15 fps between. On low battery, or when the browser asks to
  * save data, it only draws while a scene is changing and rests in between.
  * Dots near the cursor shimmer, and the mesh thins out behind the text.
@@ -22,11 +22,8 @@ import TERRAIN_URL from "./terrain.bin?url";
  * colors with dripping dots, melting landmarks and a soft clock.
  */
 
-// [full name, short name for narrow panels, where four full names don't fit on one row]
-const PLACES = [["San Francisco", "SF"], ["Chicago", "Chicago"], ["Dublin", "Dublin"], ["Tahoe City", "Tahoe"]];
 const STYLE_NAMES = [["", "Classic"], ["surrealist", "Surrealist"]];
 const SPEEDS = [[0.5, "0.5×"], [1, "1×"], [2, "2×"], [0, "Pause"]] as const;
-const SCENE_PLACE = [0, 0, 1, 1, 2, 2, 3, 3]; // which place each baked scene belongs to
 const HOLD_MS = 2500;
 const MORPH_MS = 1500;
 const HOVER_RADIUS = 90;       // px around the cursor that shimmers
@@ -111,13 +108,12 @@ interface Scene {
 
 export function ParticleCanvas({ style, onStyle }: { style: string; onStyle: (style: string) => void }) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const pickRef = useRef<(place: number) => void>(() => {});
-    const [active, setActive] = useState(-1); // -1 until the terrain loads
-    const [speed, setSpeed] = useState(1);    // index into SPEEDS
+    const [ready, setReady] = useState(false); // once the terrain has loaded
+    const [speed, setSpeed] = useState(0);    // index into SPEEDS
     const [open, setOpen] = useState(false);  // the bar of choices
     const { isDarkMode, toggleDarkMode } = useDarkMode();
     const maskRef = useRef<() => void>(() => {});
-    const rateRef = useRef(1);                // cycle speed the draw loop reads; 0 when paused
+    const rateRef = useRef<number>(SPEEDS[0][0]); // cycle speed the draw loop reads; 0 when paused
     rateRef.current = SPEEDS[speed][0];
 
     useEffect(() => {
@@ -250,12 +246,8 @@ export function ParticleCanvas({ style, onStyle }: { style: string; onStyle: (st
         function go(i: number) {
             target = i;
             lastSwitch = clock;
-            setActive(SCENE_PLACE[i]);
+            setReady(true);
         }
-
-        pickRef.current = (p: number) => {
-            if (SCENE_PLACE[target] !== p) go(SCENE_PLACE.indexOf(p));
-        };
 
         // Dots near the cursor twinkle: each gets its own phase from `seed`
         function addGlow(x: number, y: number, seed: number, now: number) {
@@ -594,11 +586,10 @@ export function ParticleCanvas({ style, onStyle }: { style: string; onStyle: (st
         return () => timers.forEach((t) => window.clearTimeout(t));
     }, [style]);
 
-    const option = (label: React.ReactNode, on: boolean, pick: () => void, name?: string) => (
+    const option = (label: string, on: boolean, pick: () => void) => (
         <button
-            key={name ?? String(label)}
+            key={label}
             onClick={pick}
-            aria-label={name}
             aria-pressed={on}
             className={on ? "underline underline-offset-4" : "opacity-50 hover:opacity-80"}
         >
@@ -623,20 +614,6 @@ export function ParticleCanvas({ style, onStyle }: { style: string; onStyle: (st
                 </button>
                 {open && (
                     <div className="control-bar mt-2 grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-2 rounded-lg p-3 backdrop-blur-sm">
-                        {active >= 0 && (
-                            <>
-                                <span className="opacity-50">place</span>
-                                <div className="flex gap-3">
-                                    {PLACES.map(([name, short], i) => option(
-                                        <>
-                                            <span className="xl:hidden">{short}</span>
-                                            <span className="hidden xl:inline">{name}</span>
-                                        </>,
-                                        i === active, () => pickRef.current(i), name,
-                                    ))}
-                                </div>
-                            </>
-                        )}
                         <span className="opacity-50">style</span>
                         <div className="flex gap-3">
                             {STYLE_NAMES.map(([id, name]) => option(name, id === style, () => onStyle(id)))}
@@ -646,7 +623,7 @@ export function ParticleCanvas({ style, onStyle }: { style: string; onStyle: (st
                             {option("Light", !isDarkMode, () => { if (isDarkMode) toggleDarkMode(); })}
                             {option("Dark", isDarkMode, () => { if (!isDarkMode) toggleDarkMode(); })}
                         </div>
-                        {active >= 0 && (
+                        {ready && (
                             <>
                                 <span className="opacity-50">speed</span>
                                 <div className="flex gap-3">

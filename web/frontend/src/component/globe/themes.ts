@@ -19,7 +19,6 @@ const COLORS = {
 	uPane: ["#9db6cd", "#18222f"],
 	uLight: ["#58b9f7", "#d3ebfc"],
 	uFound: ["#2f97dd", "#58b9f7"],
-	uUnfound: ["#cc0000", "#ff6b5e"],
 } satisfies Record<string, Pair>;
 export type ColorName = keyof typeof COLORS;
 
@@ -31,7 +30,7 @@ const surrealist: Theme = {
 		uPaper: ["#e8d5bd", "#7d5140"], uSkyTop: ["#a9d3d6", "#0f3a47"], uSpaceTop: ["#c5dfe0", "#0f3a47"], uRim: ["#fff1d6", "#d2946a"],
 		uLand: ["#d9b283", "#8a6549"], uWood: ["#b08a55", "#5f5a42"], uRock: ["#b0683f", "#6f3f30"], uSnow: ["#fbeed6", "#e0cba6"],
 		uWater: ["#5fb8c2", "#1d5f6a"], uInk: ["#6a3a20", "#f2dcb4"], uRoad: ["#f3dfbd", "#c09468"],
-		uWall: ["#f7e6cb", "#b08a68"], uPane: ["#a8603f", "#3a2a26"], uLight: ["#c2402a", "#ffe9b0"], uFound: ["#2f8e9c", "#8fd8d6"], uUnfound: ["#c2402a", "#ff8a5c"],
+		uWall: ["#f7e6cb", "#b08a68"], uPane: ["#a8603f", "#3a2a26"], uLight: ["#c2402a", "#ffe9b0"], uFound: ["#2f8e9c", "#8fd8d6"],
 	},
 	relief: 1.7, sway: 1,
 };
