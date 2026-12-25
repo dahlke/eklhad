@@ -7,6 +7,7 @@ import "./art.css";
 
 import { useGravatar } from "./contexts";
 import { DarkModeToggle } from "./component/darkModeToggle/DarkModeToggle";
+import { Coin } from "./component/coin/Coin";
 import { ParticleCanvas } from "./component/particleCanvas/ParticleCanvas";
 import type { Place } from "./component/particleCanvas/skylineWorker";
 
@@ -148,11 +149,7 @@ function Home({ openingStyle }: { openingStyle: string }) {
             >
                 <ParticleCanvas style={style} onStyle={setStyle} place={place} />
                 <div className="relative z-10 flex flex-col">
-                <img
-                    className="w-16 h-16 rounded-full mb-10 animate-fade-up"
-                    alt="Neil Dahlke"
-                    src={gravatar.url || undefined}
-                />
+                <Coin photo={gravatar.url || undefined} />
 
                 <div className="mb-5 animate-fade-up delay-150">
                     <h1 className="font-serif text-5xl md:text-6xl font-semibold tracking-tight text-chicago-flag-blue dark:text-white leading-none">
@@ -185,8 +182,6 @@ function Home({ openingStyle }: { openingStyle: string }) {
                         </React.Fragment>
                     ))}
                 </div>
-
-                <img className="w-20 h-20 md:w-24 md:h-24 mt-10 animate-fade-up delay-500" alt="Neil Dahlke, San Francisco and Chicago" src="/static/badge.svg" />
 
                 {/* The way to the globe — mobile only, pinned to the first viewport, hidden on scroll */}
                 <button

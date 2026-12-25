@@ -3,20 +3,21 @@
    its landscape instead. Same layout as the scenes in terrain.bin (see landmark_terrain.py). */
 import { area2 } from "../globe/mvt";
 import { mapTile, terrain } from "../globe/tiles";
+import { drawSight, type Mark, sightsFor } from "./sights";
 
 export interface Place { name: string; lat: number; lng: number; heading: number; wild: boolean }
-export interface SkylineRequest { place: Place; rows: number; cols: number }
-export interface Skyline { name: string; heights?: Float32Array; runs?: Uint8Array; beacons?: Uint8Array } // no heights if it failed
+export interface SkylineRequest { place: Place; rows: number; cols: number; aspect: number; meters: number[] } // meters: panel heights per meter, at the front and back
+export interface Skyline { name: string; heights?: Float32Array; runs?: Uint8Array; beacons?: Uint8Array; marks?: Mark[] } // no heights if it failed
 
 const STEP = 2.5;                         // meters per unit of height in runs and beacons
 const ANCHOR_ROW = 0.4, ANCHOR_COL = 0.6; // where the place stands, clear of the text on the left
-const MAX_DOTS = 14000, MAX_RUNS = 1600;  // about what the busiest hand-made scenes draw
+const MAX_DOTS = 14000, MAX_RUNS = 2600;  // about what the busiest hand-made scenes draw
 const PX = 256;
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 
 interface Building { row: number; left: number; right: number; height: number }
 
-async function look({ place, rows, cols }: SkylineRequest, wild: boolean): Promise<Skyline | null> {
+async function look({ place, rows, cols, aspect, meters }: SkylineRequest, wild: boolean): Promise<Skyline | null> {
 	const z = wild ? 11 : 14, up = wild ? 0 : 2, wide = wild ? 12000 : 3000, deep = wild ? 14000 : 3600;
 	const n = 2 ** z, lat = (place.lat * Math.PI) / 180, span = (40075016.7 / n) * Math.cos(lat);
 	const x0 = ((place.lng + 180) / 360) * n, y0 = ((1 - Math.asinh(Math.tan(lat)) / Math.PI) / 2) * n;
@@ -82,10 +83,12 @@ async function look({ place, rows, cols }: SkylineRequest, wild: boolean): Promi
 	buildings.sort((a, b) => b.height - a.height);
 	const stretch = clamp(230 / (buildings[0]?.height ?? 1), 0.4, 4);
 	let dots = 0;
+	const sights = sightsFor(place.name).filter((s) => s.shape()), clear = sights.length ? 0.3 : 0; // the front is for the landmarks
 	for (const b of buildings) {
+		if (b.row < clear) continue;
 		if (dots > MAX_DOTS || runs.length > MAX_RUNS * 4) break;
 		const middle = (b.left + b.right) / 2 / wide + ANCHOR_COL, base = groundAt(b.row, middle), top = base + b.height * stretch;
-		const lines = clamp(Math.round((b.right - b.left) / 14), 1, 3);
+		const lines = clamp(Math.round((b.right - b.left) / 9), 1, 7);
 		for (let i = 0; i < lines; i++) {
 			const col = (b.left + ((i + 0.5) / lines) * (b.right - b.left)) / wide + ANCHOR_COL;
 			if (col <= 0 || col >= 1) continue;
@@ -98,7 +101,13 @@ async function look({ place, rows, cols }: SkylineRequest, wild: boolean): Promi
 		const peak = heights.indexOf(Math.max(...heights));
 		beacons.push(byte(Math.floor(peak / cols) / (rows - 1)), byte((peak % cols) / (cols - 1)), steps(heights[peak]));
 	}
-	return { name: place.name, heights, runs: new Uint8Array(runs), beacons: new Uint8Array(beacons) };
+	/* What the place is known for, back to front */
+	const marks = sights.flatMap((s) => {
+		const mark = drawSight(s, aspect, (row) => 1 / (1 / meters[0] + (1 / meters[1] - 1 / meters[0]) * row));
+		return mark ? [{ ...mark, base: groundAt(s.row, 0.5 + (s.x - 0.5) / 2) }] : [];
+	});
+	if (marks.length) beacons.length = 0; // the lights would shine through
+	return { name: place.name, marks, heights, runs: new Uint8Array(runs), beacons: new Uint8Array(beacons) };
 }
 
 self.onmessage = async (e: MessageEvent<SkylineRequest>) => {

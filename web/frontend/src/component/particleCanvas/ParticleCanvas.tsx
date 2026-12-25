@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useDarkMode } from "../../contexts";
 // Hashed into /assets/ so a rebake is never served stale from cache
 import TERRAIN_URL from "./terrain.bin?url";
+import type { Mark } from "./sights";
 import type { Place, Skyline, SkylineRequest } from "./skylineWorker";
 
 /*
@@ -103,6 +104,7 @@ interface Scene {
     heights: Float32Array; // meters, 0 = water
     runs: Uint8Array;      // landmark dots: row, col (0-255 across the grid), bottom, top (steps)
     beacons: Uint8Array;   // pulsing lights: row, col, height
+    marks?: Mark[];        // shaded landmarks, back to front
     weight: number;        // 0-1, how much of this scene is on screen
 }
 
@@ -206,7 +208,11 @@ export function ParticleCanvas({ style, onStyle, place }: { style: string; onSty
                     x += n.offsetLeft;
                     y += n.offsetTop;
                 }
-                mctx.fillRect((x - 4) * dpr - far, (y - 2) * dpr, (el.offsetWidth + 8) * dpr, (el.offsetHeight + 4) * dpr);
+                // A heading's box is as wide as the panel, so measure its words
+                const words = document.createRange();
+                words.selectNodeContents(el);
+                const wide = words.getBoundingClientRect().width || el.offsetWidth;
+                mctx.fillRect((x - 4) * dpr - far, (y - 2) * dpr, (wide + 8) * dpr, (el.offsetHeight + 4) * dpr);
             }
         }
 
@@ -252,12 +258,12 @@ export function ParticleCanvas({ style, onStyle, place }: { style: string; onSty
                     builder = new Worker(new URL("./skylineWorker.ts", import.meta.url), { type: "module" });
                     builder.onmessage = ({ data: s }: MessageEvent<Skyline>) => {
                         if (s.heights && s.runs && s.beacons) {
-                            built.set(s.name, scenes.push({ heights: s.heights, runs: s.runs, beacons: s.beacons, weight: 0 }) - 1);
+                            built.set(s.name, scenes.push({ heights: s.heights, runs: s.runs, beacons: s.beacons, marks: s.marks, weight: 0 }) - 1);
                             if (placeRef.current?.name === s.name) follow();
                         } else built.delete(s.name); // try again on the next visit
                     };
                 }
-                builder.postMessage({ place: to, rows, cols } satisfies SkylineRequest);
+                builder.postMessage({ place: to, rows, cols, aspect: W / H, meters: [METER / Z_FRONT, METER / Z_BACK] } satisfies SkylineRequest);
             }
             if (typeof scene === "number") target = scene; // keep the last scene until this one is ready
         }
@@ -398,6 +404,37 @@ export function ParticleCanvas({ style, onStyle, place }: { style: string; onSty
             }
             flush(colors);
 
+            // The shaded landmarks. Each first clears what is behind it.
+            for (const s of live) for (const m of s.marks ?? []) {
+                const grow = ease(s.weight);
+                const inv = 1 / (Z_FRONT + (Z_BACK - Z_FRONT) * m.row);
+                const cell = m.cell * meter * inv;
+                const x0 = m.x * W + pan * fx * inv;
+                const y0 = horizon + (camY - m.base * grow * meter) * inv - (art === "surrealist" ? (14 + 5 * Math.sin(now * 0.0008)) * grow : 0);
+                const sway = (up: number) => (art === "surrealist" ? Math.sin(up * 0.035 + now * 0.0012) * (1.5 + up * 0.03) : 0);
+                ctx!.globalCompositeOperation = "destination-out";
+                ctx!.globalAlpha = grow;
+                ctx!.beginPath();
+                for (let i = 0; i < m.spans.length; i += 3) {
+                    const up = m.spans[i] * cell * grow;
+                    ctx!.rect(x0 + (m.spans[i + 1] - 0.5) * cell + sway(up), y0 - up - cell / 2, (m.spans[i + 2] - m.spans[i + 1]) * cell, cell + 0.5);
+                }
+                ctx!.fill();
+                ctx!.globalCompositeOperation = "source-over";
+                const size = Math.max(1, cell * 0.62);
+                for (let i = 0; i < m.dots.length; i += 3) {
+                    const up = m.dots[i + 1] * cell * grow;
+                    const x = x0 + m.dots[i] * cell + sway(up), y = y0 - up;
+                    const edge = m.dots[i + 2] > 1;
+                    // Lit sides are bright on a dark page, shaded sides are inked on a light one
+                    const tone = edge ? 1 : 0.08 + 0.8 * (dark ? m.dots[i + 2] : 1 - m.dots[i + 2]);
+                    const color = palette ? markAt + (edge ? 0 : Math.min(palette.mark.length - 1, Math.floor((1 - m.dots[i + 2]) * palette.mark.length))) : 0;
+                    put(color, grow * tone * (1 - m.row * 0.35), x - size / 2, y - size / 2, size, size);
+                    if (hovering && Math.abs(x - mouseX) < HOVER_RADIUS) addGlow(x, y, i, now);
+                }
+                flush(colors);
+            }
+
             ctx!.fillStyle = palette ? palette.light : dark ? "#fff" : "rgb(46,134,222)";
             const pulse = 0.5 + 0.5 * Math.sin(now * 0.003);
             for (const s of live) {
@@ -490,7 +527,10 @@ export function ParticleCanvas({ style, onStyle, place }: { style: string; onSty
                 ctx!.globalCompositeOperation = "source-over";
             }
             // The fog is tinted for the plain page's backgrounds only
+            // and thins out so it doesn't hide the shaded landmarks
+            ctx!.globalAlpha = 1 - 0.75 * Math.max(0, ...scenes.map((s) => (s.marks?.length ? ease(s.weight) : 0)));
             if (!art) for (const b of fogBlobs) drawFogBlob(b, now, dark);
+            ctx!.globalAlpha = 1;
         }
 
         // Only draw while on screen, so it doesn't compete with the map on phones

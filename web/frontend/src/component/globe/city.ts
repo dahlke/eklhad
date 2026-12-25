@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { beamFor, createBeams } from "./beams";
-import { createModels, landmarkSize, modelSpot } from "./models";
+import { createModels, landmarkSize, landmarkTurn, modelSpot } from "./models";
 import { toLatLng, toVec, treeline, type Town } from "./planet";
 import type { Palette } from "./themes";
 import type { BuiltTile, TileRequest } from "./cityWorker";
@@ -178,8 +178,10 @@ export function createCity(small: boolean, towns: Town[], woodsAt: (lat: number,
 
 	const beams = createBeams(towns, palette, 70), beamAt = towns.map((t) => { const at = beamFor(t)?.at; return at ? toVec(...at) : t.pos; });
 	const EAST = new THREE.Vector3(1, 0, 0), NORTH = new THREE.Vector3(0, 0, -1);
-	const modelSun = { value: new THREE.Vector3(0, 1, 0) }, models = createModels(towns, palette, modelSun);
+	const modelSun = { value: new THREE.Vector3(0, 1, 0) }, models = createModels(towns, palette, modelSun, true);
 	const modelAt = towns.map((t) => { const at = modelSpot(t); return at && toVec(...at); });
+	// The way each one faces, as its own east and north
+	const facing = towns.map((t) => { const a = landmarkTurn(t) * RAD; return [new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), new THREE.Vector3(Math.sin(a), 0, -Math.cos(a))]; });
 	scene.add(beams.mesh, models.group);
 
 	const tmp = new THREE.Vector3();
@@ -391,7 +393,7 @@ export function createCity(small: boolean, towns: Town[], woodsAt: (lat: number,
 			modelAt.forEach((at, i) => {
 				if (!at || at.dot(f.pos) < 0.99998) { models.hide(i); return; }
 				toLocal(at, tmp).y = groundAt(at);
-				models.place(i, tmp, up, EAST, NORTH, landmarkSize(f.dist), f.time);
+				models.place(i, tmp, up, facing[i][0], facing[i][1], landmarkSize(towns[i], f.dist), f.time);
 			});
 
 			u.uFocus.value.copy(focus); u.uEye.value.copy(camera.position);

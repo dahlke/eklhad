@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { R, type Town } from "./planet";
+import { toVec, R, type Town } from "./planet";
 import { beamFor, createBeams } from "./beams";
-import { createModels, hasModel } from "./models";
+import { createModels, hasModel, landmarkAt } from "./models";
 import type { Palette } from "./themes";
 import { airFrag, airVert, landFrag, landVert, markFrag, markVert } from "./earthShaders";
 
@@ -141,13 +141,16 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 	const beams = createBeams(towns, palette, 1.2), lit: number[] = [];
 	ringMesh.renderOrder = 2;
 	const models = createModels(towns, palette, u.uSunDir), modelTall = towns.map(() => 0), modelUp = towns.map((t) => t.pos.clone());
+	// Landmarks and beams stand where the real ones do, and the ring goes around the landmark
+	const spots = towns.map((t) => { const at = landmarkAt(t); return at ? toVec(...at) : t.pos; });
+	const beamAt = towns.map((t, i) => { const at = beamFor(t)?.at; return at ? toVec(...at) : spots[i]; }), beamHeight = beamAt.map((p) => heightAt(p));
 	const front = new THREE.Vector3(), aside = new THREE.Vector3(), back = new THREE.Vector3();
 	// Close neighbors, like Florence and Venice, are drawn smaller so both can be seen
-	const spare = towns.map((t) => (hasModel(t) ? Math.min(...towns.filter((o) => o !== t && hasModel(o)).map((o) => o.pos.angleTo(t.pos))) * R * 1.4 : 0));
+	const spare = towns.map((t, i) => (hasModel(t) ? Math.min(...spots.filter((_, j) => j !== i && hasModel(towns[j])).map((o) => o.angleTo(spots[i]))) * R * 1.4 : 0));
 	const ringColor = towns.map((t) => { const beam = beamFor(t); return beam ? new THREE.Color(beam.colors[0]) : palette.uniforms.uFound.value; });
-	const eastOf = towns.map((t) => new THREE.Vector3(0, 1, 0).cross(t.pos).normalize()), northOf = towns.map((t, i) => t.pos.clone().cross(eastOf[i]));
-	const townHeight = towns.map((t) => heightAt(t.pos));
-	const upright = towns.map((t) => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), t.pos));
+	const eastOf = spots.map((p) => new THREE.Vector3(0, 1, 0).cross(p).normalize()), northOf = spots.map((p, i) => p.clone().cross(eastOf[i]));
+	const townHeight = spots.map((p) => heightAt(p));
+	const upright = towns.map((_, i) => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), spots[i]));
 
 	/* A sky for glass and water in the cities to reflect */
 	const room = new THREE.Scene();
@@ -195,7 +198,7 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 
 	return {
 		group, woodsAt, heightAt, size: u.uSize.value, env: env.texture, sunDir: u.uSunDir.value,
-		townHeight, modelTall, modelUp, lit,
+		spots, townHeight, modelTall, modelUp, lit,
 		update(f: EarthFrame) {
 			const dt = Math.min(0.1, Math.max(0, f.time - last));
 			last = f.time;
@@ -227,19 +230,20 @@ export async function createEarth(renderer: THREE.WebGLRenderer, towns: Town[], 
 			towns.forEach((t, i) => {
 				const known = f.found.has(i), pulse = known ? 1 : 1 + 0.16 * Math.sin(f.time * 2.4 + i);
 				const grow = (1 + t.rank * 0.18) * (1 + f.space * 3.2);
-				tmp.copy(t.pos).multiplyScalar(R + townHeight[i] + 0.05);
-				ringMesh.setMatrixAt(i, m.compose(tmp, upright[i], size.setScalar(grow * pulse * (known ? 0.8 : 1))));
-				ringMesh.setColorAt(i, ringColor[i]);
+				tmp.copy(beamAt[i]).multiplyScalar(R + beamHeight[i] + 0.05);
 				// A beam shoots up when its town is found
 				lit[i] = lit[i] === undefined ? Number(known) : THREE.MathUtils.damp(lit[i], Number(known), 2.2, dt);
-				beams.place(i, tmp, t.pos, eastOf[i], northOf[i], (1.8 + t.rank * 0.3) * (1 + f.space * 6), lit[i], f.time);
+				beams.place(i, tmp, beamAt[i], eastOf[i], northOf[i], (1.8 + t.rank * 0.3) * (1 + f.space * 6), lit[i], f.time);
+				tmp.copy(spots[i]).multiplyScalar(R + townHeight[i] + 0.05);
+				ringMesh.setMatrixAt(i, m.compose(tmp, upright[i], size.setScalar(grow * pulse * (known ? 0.8 : 1))));
+				ringMesh.setColorAt(i, ringColor[i]);
 				if (!hasModel(t)) return;
 				// About as tall on screen from anywhere
 				const full = c.distanceTo(tmp) * THREE.MathUtils.lerp(0.065, 0.024, f.space);
 				modelTall[i] = THREE.MathUtils.clamp(spare[i], full * 0.65, full);
-				if (c.angleTo(t.pos) > u.uReach.value) models.hide(i); else {
+				if (c.angleTo(spots[i]) > u.uReach.value) models.hide(i); else {
 					// From space they stand up straight and face the camera, since a roof says little
-					modelUp[i].set(0, 1, 0).applyQuaternion(f.camera.quaternion).lerp(t.pos, 1 - 0.85 * f.space).normalize();
+					modelUp[i].set(0, 1, 0).applyQuaternion(f.camera.quaternion).lerp(spots[i], 1 - 0.85 * f.space).normalize();
 					front.copy(northOf[i]).negate().lerp(slant.copy(c).sub(tmp).normalize(), f.space);
 					aside.crossVectors(modelUp[i], front).normalize();
 					models.place(i, tmp, modelUp[i], aside, back.crossVectors(modelUp[i], aside), modelTall[i], f.time);

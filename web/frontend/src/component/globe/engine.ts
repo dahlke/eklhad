@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { R, KM, toLatLng, toVec, type Town, type Trip } from "./planet";
 import { beamFor } from "./beams";
-import { hasModel, landmarkSize, modelSpot } from "./models";
+import { hasModel, landmarkSize, landmarkTurn, modelSpot } from "./models";
 import { createPalette, themeFor } from "./themes";
 import { createEarth } from "./earth";
 import { createCity } from "./city";
@@ -34,19 +34,23 @@ const CLOSEST = 0.0032, FARTHEST = 330;
 const PLANET = 60; // beyond this it is the planet view
 const TOWN_VIEW = 0.05; // where a visit to a town ends up
 const MAX_TILT = 1.4;
-// Places whose sight is a mountain, a canyon or trees, and where to look at it from:
+// Places best seen from somewhere in particular, for a mountain, trees, or a landmark with its city behind it:
 // lat, lng, meters away, tilt, bearing
 const VIEWS: Record<string, [number, number, number, number, number]> = {
 	"Mount Shasta": [41.39, -122.215, 11000, 1.27, 35],
 	"Avenue of the Giants": [40.2545, -123.8225, 650, 1.2, 330],
 	"Zermatt": [45.995, 7.705, 7000, 1.27, 222],
 	"Yosemite Valley": [37.735, -119.59, 5200, 1.28, 78],
+	"San Francisco": [37.8199, -122.4786, 4200, 1.22, 118],
+	"Sacramento": [38.5806, -121.5083, 1100, 1.15, 48],
+	"New York": [40.6893, -74.0445, 1500, 1.22, 42],
+	"Los Angeles": [34.1341, -118.3217, 1900, 1.15, 5],
 	"Grand Canyon National Park": [36.1, -112.1, 9000, 1.15, 60],
 };
 // Where to stand to see a town, and which way to look
 export const standpoint = (t: Town) => {
 	const best = VIEWS[t.name], at = beamFor(t)?.at ?? modelSpot(t) ?? toLatLng(t.pos);
-	if (best) return { name: t.name, lat: best[0], lng: best[1], heading: best[4], wild: true };
+	if (best && !beamFor(t)) return { name: t.name, lat: best[0], lng: best[1], heading: best[4], wild: true };
 	const [lat, lng] = Array.isArray(at) ? at : [at.lat, at.lng];
 	return { name: t.name, lat, lng, heading: 20, wild: false };
 };
@@ -186,10 +190,10 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		wake();
 	};
 	const visit = (i: number, slow = 0) => {
-		const best = VIEWS[towns[i].name], spot = beamFor(towns[i])?.at ?? modelSpot(towns[i]);
+		const best = VIEWS[towns[i].name], spot = modelSpot(towns[i]) ?? beamFor(towns[i])?.at;
 		goal.tilt = best?.[3] ?? 1.05;
 		if (best) goTo(toVec(best[0], best[1]), i, best[2] / (KM * 1000), best[4] / 57.29578, slow);
-		else goTo(spot ? toVec(...spot) : towns[i].pos, i, TOWN_VIEW, undefined, slow);
+		else goTo(spot ? toVec(...spot) : towns[i].pos, i, TOWN_VIEW, 0.35 + landmarkTurn(towns[i]) / 57.29578, slow);
 	};
 	const settle = () => { // stop where we are
 		flight = null;
@@ -297,7 +301,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		glide.x += ((dx * 1000) / dt - glide.x) * 0.4; glide.y += ((dy * 1000) / dt - glide.y) * 0.4; glide.at = now;
 	};
 	// How far up a landmark on the globe is, from 0 at its foot to 1 at its top. Leaves the answer in v.
-	const landmarkTop = (i: number, top: number) => v.copy(towns[i].pos).multiplyScalar(R + earth.townHeight[i] + 0.05).addScaledVector(earth.modelUp[i], top * earth.modelTall[i]);
+	const landmarkTop = (i: number, top: number) => v.copy(earth.spots[i]).multiplyScalar(R + earth.townHeight[i] + 0.05).addScaledVector(earth.modelUp[i], top * earth.modelTall[i]);
 	const onUp = (e: PointerEvent) => {
 		if (!pointers.delete(e.pointerId)) return;
 		if (grip || performance.now() - glide.at > 60) glide.x = glide.y = 0; // held still before letting go
@@ -312,7 +316,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		};
 		if (cityMix > 0.5 && near !== null) {
 			// A tap on the city's landmark or its beam plays the surprise again
-			const beam = beamFor(towns[near]), foot = beam?.at ? toVec(...beam.at) : towns[near].pos, stand = modelSpot(towns[near]), tall = landmarkSize(view.dist * KM * 1000);
+			const beam = beamFor(towns[near]), foot = beam?.at ? toVec(...beam.at) : towns[near].pos, stand = modelSpot(towns[near]), tall = landmarkSize(towns[near], view.dist * KM * 1000);
 			if ((beam && missedBy((top) => city.project(foot, top * 600, w), 1e6) < 30)
 				|| (stand && missedBy((top) => city.project(toVec(...stand), top * tall, w)) < 45)) { opts.onEgg(near); return; }
 		} else {
@@ -320,7 +324,7 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 			const edge = Math.acos(Math.min(1, R / camera.position.length()));
 			let hit = -1, by = small ? 24 : 16;
 			towns.forEach((t, i) => {
-				if (!hasModel(t) || camera.position.angleTo(t.pos) > edge) return;
+				if (!hasModel(t) || camera.position.angleTo(earth.spots[i]) > edge) return;
 				const miss = missedBy((top) => w.copy(landmarkTop(i, top)).project(camera));
 				if (miss < by) [hit, by] = [i, miss];
 			});
@@ -504,8 +508,8 @@ export async function createGlobe(root: HTMLElement, labels: HTMLElement, opts: 
 		/* The play button */
 		let over = false;
 		if (inCity && near !== null) {
-			const best = VIEWS[towns[near].name], at = beamFor(towns[near])?.at ?? modelSpot(towns[near]) ?? (best && [best[0], best[1]] as const);
-			city.project(at ? toVec(at[0], at[1]) : towns[near].pos, landmarkSize(view.dist * KM * 1000) * 1.25, v);
+			const best = VIEWS[towns[near].name], at = modelSpot(towns[near]) ?? beamFor(towns[near])?.at ?? (best && [best[0], best[1]] as const);
+			city.project(at ? toVec(at[0], at[1]) : towns[near].pos, landmarkSize(towns[near], view.dist * KM * 1000) * 1.25, v);
 			const x = (v.x * 0.5 + 0.5) * width, y = (0.5 - v.y * 0.5) * height;
 			over = v.z < 1 && x > 30 && x < width - 30 && y > 30 && y < height - 30;
 			playAt.x = x; playAt.y = y;
